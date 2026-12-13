@@ -31,8 +31,8 @@ val RELEASE_VERSION_CODE = 23
  * 装在一起不会冲突，所以版本号不需要靠 -debug 后缀区分 —— 那样只会让
  * 设置页和更新提示里的版本号又长又难看。两条线各自独立递增即可。
  */
-val DEBUG_VERSION_NAME = "1.0.38"
-val DEBUG_VERSION_CODE = 41
+val DEBUG_VERSION_NAME = "1.0.39"
+val DEBUG_VERSION_CODE = 42
 
 /**
  * 正式版签名配置。凭据放 `keystore.properties`（已 gitignore，**必须自行备份**：
@@ -144,8 +144,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    // AGP 9 / Kotlin 2.5：kotlinOptions 已废弃，改用 compilerOptions DSL
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
     }
 
     buildFeatures {
@@ -159,10 +162,10 @@ android {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.17.0")
-    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.activity:activity-compose:1.13.0")
 
-    implementation(platform("androidx.compose:compose-bom:2025.06.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")

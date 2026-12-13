@@ -78,7 +78,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.14.3'
+          gradle-version: '9.9.4'
 
       # 单元测试放在编译前：判据/版本比较这类纯逻辑一旦回归，
       # 编出来的包是「能跑但行为错」，比编不过更危险。
