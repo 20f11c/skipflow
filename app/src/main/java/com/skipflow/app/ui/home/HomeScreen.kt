@@ -1,5 +1,15 @@
 package com.skipflow.app.ui.home
 
+import androidx.compose.ui.unit.sp
+import com.skipflow.app.ui.kit.GradientButton
+import com.skipflow.app.ui.kit.Chevron
+import com.skipflow.app.ui.components.PowerRing
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,6 +85,12 @@ fun HomeScreen(
     permissions: List<PermissionRow>,
     stats: List<StatItem>,
     statsFootnote: String,
+    /** 今日总数（设计稿：已跳过广告 N 次）。 */
+    totalToday: Int,
+    /** 节省时间文案（设计稿：「1小时12分」）。 */
+    savedTimeText: String,
+    /** 柱状图数据 0..1。 */
+    weeklyBars: List<Float>,
     /** 规则概览：方案 §5.1 第 4 项，显示已启用规则与状态。 */
     ruleSummary: String,
     ruleStatus: String,
@@ -89,66 +105,119 @@ fun HomeScreen(
 ) {
     val p = LocalPalette.current
     Screen(title = "SkipFlow", bottomInset = bottomInset) {
-        Spacer(Modifier.height(AppSpace.xs))
 
-        // —— 主状态区：全屏唯一的品牌色面 ——
-        // 方案 §5.1 要求「运行状态成为第一视觉重点」，所以运行中用饱和的
-        // brandSurface（不是淡色底），让它在深色背景上一眼就能看到。
-        // 未运行时不铺满品牌色 —— 那会让人误以为一切正常。
+        // ① 电源环 + 状态标题（设计稿的核心视觉）
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AppSpace.l)
-                .clip(AppShape.card)
-                .background(if (running) p.brandSurface else p.card)
-                .then(
-                    if (running || p.isDark) Modifier
-                    else Modifier.border(1.dp, p.hairline, AppShape.card),
-                )
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = "打开无障碍设置",
-                    onClick = onStatusClick,
-                )
-                .semantics(mergeDescendants = true) {}
-                .padding(AppSpace.xl),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(verticalAlignment = Alignment.Top) {
-                Box(modifier = Modifier.padding(top = 9.dp)) {
-                    // 圆点用品牌蓝：运行中是实心亮点，暂停时退回轨道色
-                    Dot(color = if (running) p.brandGradientStart else p.track, size = 9.dp)
-                }
-                Spacer(Modifier.width(AppSpace.m))
-                Column {
-                    Text(
-                        text = headline,
-                        style = AppType.title,
-                        color = if (running) Color.White else p.ink,
-                    )
-                    Spacer(Modifier.height(AppSpace.xs))
-                    Text(
-                        text = subtitle,
-                        style = AppType.note,
-                        color = if (running) Color(0xCCFFFFFF) else p.inkSoft,
-                    )
-                }
-            }
-            if (actionLabel != null) {
-                Spacer(Modifier.height(AppSpace.l))
-                PrimaryButton(text = actionLabel, onClick = onAction)
-            }
-        }
-
-        // —— 规则概览：方案 §5.1 第 4 项 ——
-        SectionLabel("规则")
-        Card {
-            ListRow(
-                title = ruleSummary,
-                subtitle = ruleStatus,
-                onClick = onOpenSources,
+            Spacer(Modifier.height(AppSpace.s))
+            PowerRing(
+                running = running,
+                size = 168.dp,
+                gradientStart = p.brandGradientStart,
+                gradientEnd = p.brandGradientEnd,
+                idleColor = p.inkMuted,
+            )
+            Spacer(Modifier.height(AppSpace.l))
+            Text(
+                text = headline,
+                style = AppType.title,
+                color = p.ink,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(AppSpace.xs))
+            Text(
+                text = subtitle,
+                style = AppType.note,
+                color = p.inkSoft,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = AppSpace.xl),
             )
         }
 
+        // ② 主操作：渐变按钮（运行中显示暂停，否则显示启用）
+        Spacer(Modifier.height(AppSpace.xl))
+        GradientButton(
+            text = actionLabel ?: if (running) "暂停自动化" else "启用自动化",
+            onClick = if (actionLabel != null) onAction else onStatusClick,
+            modifier = Modifier.padding(horizontal = AppSpace.l),
+            leading = {
+                Icon(
+                    imageVector = if (running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+        )
+
+        // ③ 应用状态卡列表（设计稿：每个应用一行，非数字统计）
+        if (stats.isNotEmpty()) {
+            SectionLabel("正在运行")
+            Card {
+                stats.forEachIndexed { index, item ->
+                    if (index > 0) Divider()
+                    AppStatusRow(
+                        item = item,
+                        running = running,
+                        onClick = onOpenSources,
+                    )
+                }
+            }
+        }
+
+        // ④ 今日运行统计（设计稿：数字 + 柱状图）
+        SectionLabel("今日运行统计")
+        Card {
+            Column(modifier = Modifier.padding(AppSpace.l)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("已跳过广告", style = AppType.caption, color = p.inkMuted)
+                        Spacer(Modifier.height(AppSpace.xs))
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = "$totalToday",
+                                style = AppType.display.copy(fontSize = 30.sp),
+                                color = p.ink,
+                            )
+                            Text(
+                                text = " 次",
+                                style = AppType.note,
+                                color = p.inkMuted,
+                                modifier = Modifier.padding(bottom = 4.dp),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("节省时间", style = AppType.caption, color = p.inkMuted)
+                        Spacer(Modifier.height(AppSpace.xs))
+                        Text(
+                            text = savedTimeText,
+                            style = AppType.heading,
+                            color = p.ink,
+                        )
+                    }
+                    WeeklyBars(
+                        values = weeklyBars,
+                        startColor = p.brandGradientStart,
+                        endColor = p.brandGradientEnd,
+                    )
+                }
+            }
+        }
+
+        if (statsFootnote.isNotEmpty()) {
+            Spacer(Modifier.height(AppSpace.m))
+            Text(
+                text = statsFootnote,
+                style = AppType.caption,
+                color = p.inkMuted,
+                modifier = Modifier.padding(horizontal = AppSpace.l),
+            )
+        }
+
+        // ⑤ 其他权限
         SectionLabel("其他权限")
         Card {
             permissions.forEachIndexed { index, row ->
@@ -163,64 +232,84 @@ fun HomeScreen(
             }
         }
 
-        SectionLabel("本周续播", trailing = "本周")
-        Card {
-            Column(modifier = Modifier.padding(vertical = AppSpace.l)) {
-                if (stats.isEmpty()) {
-                    Text(
-                        text = "还没有记录。播完一集后，这里会显示续播过的应用。",
-                        style = AppType.note,
-                        color = p.inkMuted,
-                        modifier = Modifier.padding(horizontal = AppSpace.l),
-                    )
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpace.m),
-                        horizontalArrangement = Arrangement.spacedBy(AppSpace.m),
-                    ) {
-                        stats.forEach { item -> StatCell(item, Modifier.weight(1f)) }
-                    }
-                }
-                if (statsFootnote.isNotEmpty()) {
-                    Spacer(Modifier.height(AppSpace.m))
-                    Text(
-                        text = statsFootnote,
-                        style = AppType.caption,
-                        color = p.inkMuted,
-                        modifier = Modifier.padding(horizontal = AppSpace.l),
-                    )
-                }
+        Spacer(Modifier.height(AppSpace.xl))
+    }
+}
+
+/** 单个应用的状态卡行：图标 + 名称 + 运行状态 + 右侧绿点。 */
+@Composable
+private fun AppStatusRow(
+    item: StatItem,
+    running: Boolean,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val density = LocalDensity.current
+    val iconPx = with(density) { 38.dp.roundToPx() }
+    val icon = rememberAppIcon(item.packageName, iconPx)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = AppSpace.l, vertical = AppSpace.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (icon == null) item.fallbackColor else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (icon != null) {
+                Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(38.dp))
+            } else {
+                Text(text = item.short, style = AppType.heading, color = Color.White)
             }
         }
+        Spacer(Modifier.width(AppSpace.m))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = item.label, style = AppType.row, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = if (running) "运行中 · 已处理 ${item.count} 次" else "已暂停",
+                style = AppType.caption,
+                color = p.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(AppSpace.s))
+        // 状态点：运行中绿色，暂停灰色。同时右侧有箭头表示可进入
+        Dot(color = if (running) p.success else p.track, size = 7.dp)
+        Spacer(Modifier.width(AppSpace.s))
+        Chevron(color = p.inkMuted)
+    }
+}
 
-        // —— 最近活动：方案 §5.1 第 5 项，最多几条 + 查看全部 ——
-        if (recentActivity.isNotEmpty()) {
-            SectionLabel("最近活动", trailing = "查看全部")
-            Card {
-                recentActivity.take(3).forEachIndexed { index, line ->
-                    if (index > 0) Divider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(AppSpace.l),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = line,
-                            style = AppType.note,
-                            color = p.inkSoft,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                if (recentActivity.size > 3) {
-                    Divider()
-                    ListRow(title = "查看全部", value = "${recentActivity.size} 条", onClick = onOpenLog)
-                } else {
-                    Divider()
-                    ListRow(title = "打开运行日志", onClick = onOpenLog)
-                }
-            }
+/** 今日统计旁的小柱状图（设计稿右下角那组柱子）。 */
+@Composable
+private fun WeeklyBars(
+    values: List<Float>,
+    startColor: Color,
+    endColor: Color,
+) {
+    if (values.isEmpty()) return
+    Row(
+        modifier = Modifier.height(36.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        values.forEach { v ->
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .height((8 + v * 28).dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Brush.verticalGradient(listOf(endColor, startColor))),
+            )
         }
     }
 }

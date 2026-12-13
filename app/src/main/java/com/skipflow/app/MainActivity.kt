@@ -431,6 +431,17 @@ private fun RootApp(
                         fallbackColor = STAT_COLORS[index % STAT_COLORS.size],
                     )
                 },
+                totalToday = totalToday,
+                // 设计稿的「节省时间」：按每次跳过约 3 分钟估算，仅作展示口径
+                savedTimeText = run {
+                    val mins = totalToday * 3
+                    if (mins < 60) "${mins}分钟" else "${mins / 60}小时${mins % 60}分"
+                },
+                weeklyBars = run {
+                    val rows = StatsStore.rows(ctx)
+                    val max = (rows.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
+                    rows.take(7).map { it.count.toFloat() / max }
+                },
                 statsFootnote = buildString {
                     append("今日 $totalToday 次")
                     if (lastAt > 0) {

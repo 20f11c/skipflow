@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -326,4 +327,52 @@ fun Gap(height: Dp) {
 @Composable
 fun HGap(width: Dp) {
     Spacer(Modifier.width(width))
+}
+
+
+/**
+ * 渐变主按钮（设计稿的「暂停自动化」「添加第三方规则」）。
+ *
+ * 为什么单独一个组件而不是给 PrimaryButton 加参数：
+ * 纯色按钮是常规操作，渐变按钮是**页面唯一的主行动**，两者语义不同。
+ * 混在一起会让每个页面都想用渐变色，最终失去强调作用。
+ */
+@Composable
+fun GradientButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    val feedback = rememberTapFeedback()
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(AppShape.button)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(p.brandGradientStart, p.brandGradientEnd),
+                ),
+            )
+            .clickable(role = Role.Button) {
+                feedback.strong()
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(AppSpace.s))
+            }
+            Text(
+                text = text,
+                style = AppType.heading,
+                color = Color.White,
+            )
+        }
+    }
 }
