@@ -228,11 +228,14 @@ private fun RootApp(initialExtra: String?) {
         }
     }
 
-    // 启动后台检查更新：每天一次，静默；有新版本弹提示
+    // 启动检查更新：每次打开都查（10 分钟内重复启动会跳过），有新版本弹提示。
+    // 失败静默 —— 启动时弹「网络不可用」是打扰，用户并没主动要求检查。
     LaunchedEffect(Unit) {
         if (Updater.shouldAutoCheck(ctx)) {
-            val r = Updater.check(ctx)
-            if (r != null) availableUpdate = r
+            when (val r = Updater.check(ctx)) {
+                is Updater.CheckResult.Update -> availableUpdate = r.release
+                else -> Unit
+            }
         }
     }
 
@@ -470,13 +473,13 @@ private fun RootApp(initialExtra: String?) {
                 onCheckUpdate = {
                     checkingUpdate = true
                     scope.launch {
-                        val r = Updater.check(ctx)
-                        checkingUpdate = false
-                        if (r != null) {
-                            availableUpdate = r
-                        } else {
-                            toast(ctx, "已是最新版本")
+                        // 手动检查不经过冷却，且失败要明确告诉用户原因
+                        when (val r = Updater.check(ctx)) {
+                            is Updater.CheckResult.Update -> availableUpdate = r.release
+                            is Updater.CheckResult.Latest -> toast(ctx, "已是最新版本")
+                            is Updater.CheckResult.Failed -> toast(ctx, "检查失败：${r.reason}")
                         }
+                        checkingUpdate = false
                     }
                 },
                 checkingUpdate = checkingUpdate,
