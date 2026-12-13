@@ -10,6 +10,7 @@ import com.skipflow.app.ui.kit.GradientButton
 import com.skipflow.app.ui.kit.StatusBadge
 import com.skipflow.app.rules.RulePackage
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -310,7 +311,14 @@ private fun SourceRow(
                 )
             }
             Spacer(Modifier.width(AppSpace.s))
-            Toggle(checked = sub.enabled, onCheckedChange = onToggle)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(role = Role.Switch) { feedback.tap(); onToggle(!sub.enabled) }
+                    .padding(2.dp),
+            ) {
+                Toggle(checked = sub.enabled)
+            }
         }
     }
 }
@@ -342,7 +350,14 @@ private fun InlineSwitchRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Toggle(checked = checked, onCheckedChange = onCheckedChange)
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+                .padding(2.dp),
+        ) {
+            Toggle(checked = checked)
+        }
     }
 }
 
