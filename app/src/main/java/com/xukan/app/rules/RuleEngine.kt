@@ -83,6 +83,11 @@ object RuleEngine {
     @Volatile
     private var pendingConfirmWait = 0L
 
+    /** 因 App 版本过低被跳过的规则 id，供诊断页展示。 */
+    @Volatile
+    var skippedByVersion: Set<String> = emptySet()
+        private set
+
     /** 还有多久该重扫（0 = 不需要）。 */
     fun pendingConfirmWaitMs(pkg: String): Long = pendingConfirmWait
 
@@ -469,6 +474,7 @@ object RuleEngine {
 
         val out = ArrayList<Compiled>()
         val defaults = HashMap<String, Boolean>()
+        val skipped = java.util.Collections.synchronizedSet(mutableSetOf<String>())
         runCatching {
             for (sub in SubscriptionStore.load(ctx)) {
                 if (!sub.enabled) continue
@@ -484,6 +490,15 @@ object RuleEngine {
                     defaults[RuleSwitchStore.keyOf(sub.id, sw.id)] = sw.defaultOn
                 }
                 pkg.rules.forEach { spec ->
+                    // 规则自身声明的最低版本：旧引擎看不懂新判据字段会静默忽略条件、
+                    // 按旧逻辑误触发，所以宁可整条跳过。跳过单条而不是整包，
+                    // 其它能用的规则不受影响。
+                    if (spec.minAppVersion.isNotBlank() &&
+                        !versionAtLeast(spec.minAppVersion)
+                    ) {
+                        skipped += spec.id
+                        return@forEach
+                    }
                     val edited = overrides[spec.id]
                     val effective = if (edited == null) {
                         spec
@@ -503,6 +518,7 @@ object RuleEngine {
             }
         }
         compiled = out
+        skippedByVersion = skipped.toSet()
         switchDefaults = defaults
         loadedGeneration = generation
         loadedAt = now
@@ -519,16 +535,6 @@ object RuleEngine {
      * 第三位 0 < 7 → 误判为版本不满足 → **整包规则被丢弃**（抖音规则 2026-12-11
      * 就是这样在 debug 版上静默失效的）。updater 早先踩过同一个坑，这里补齐。
      */
-    private fun versionAtLeast(required: String?): Boolean {
-        if (required.isNullOrBlank()) return true
-        val cur = BuildConfig.VERSION_NAME.substringBefore('-')
-            .split('.').mapNotNull { it.toIntOrNull() }
-        val need = required.split('.').mapNotNull { it.toIntOrNull() }
-        for (i in need.indices) {
-            val a = cur.getOrElse(i) { 0 }
-            val b = need[i]
-            if (a != b) return a > b
-        }
-        return true
-    }
+    private fun versionAtLeast(required: String?): Boolean =
+        Version.atLeast(BuildConfig.VERSION_NAME, required)
 }

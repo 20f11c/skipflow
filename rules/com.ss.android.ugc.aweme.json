@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "抖音",
   "package": "com.ss.android.ugc.aweme",
-  "version": "2026.12.13.4",
+  "version": "2026.12.13.6",
   "minAppVersion": "1.0.7",
   "homepage": "https://github.com/20f11c/xukan",
   "switches": [
@@ -20,6 +20,20 @@
     }
   ],
   "rules": [
+    {
+      "id": "dy-ad-badge-legacy",
+      "note": "旧版 App 的保底规则：只认平台「广告」标识，不使用任何新判据字段。旧引擎（<1.0.35）无法理解 require/minNodes/excludeState，会静默忽略它们；与其让它按残缺条件误触发，不如让新版规则整条跳过、由这条接管。「广告」标识实测零误报（51 条命中全部是广告），所以这条是安全的兜底。",
+      "type": "pageText",
+      "anchor": {
+        "regex": [
+          "(^|\\s)广告(\\s|$)"
+        ]
+      },
+      "action": "swipeUp",
+      "confirmMs": 800,
+      "cooldownMs": 2000,
+      "skipGuardrails": true
+    },
     {
       "id": "dy-ad-badge",
       "note": "平台「广告」标识 → 上滑划走。2026-12-11 用 100 屏（其中 19 屏人工标记为广告）复核：8 屏命中，全部是带货广告；另有 6 屏未标注但也带标识，逐条看同样是广告。标识拼在描述文案末尾或中间（「... 广告」「... 广告 展开」），话题标签可有可无，所以匹配「空格 + 广告」而不是依赖 #xx。 confirmMs 从 800 降到 400：实测同一屏相邻快照文案 75.6% 完全相同，400ms 足以滤掉过渡帧，同时把响应拉回 1 秒内。 excludeState=editable：评论区/搜索框展开时不处理（底下视频节点仍在树里，文案判据会误命中）。 require=[首页,朋友]：先确认是信息流视频页；商品页/店铺页/搜索结果等没有底部导航，一律不动。 前置：require=[首页,朋友] 且 minNodes=130 且 minPageTextLen=200，先确认是信息流视频页；商品/店铺/列表/搜索等页面一律不动。",
@@ -39,7 +53,8 @@
       "action": "swipeUp",
       "confirmMs": 400,
       "cooldownMs": 2000,
-      "skipGuardrails": true
+      "skipGuardrails": true,
+      "minAppVersion": "1.0.35"
     },
     {
       "id": "dy-commerce",
@@ -61,7 +76,8 @@
       "confirmMs": 400,
       "cooldownMs": 2500,
       "skipGuardrails": true,
-      "switch": "ecommerce"
+      "switch": "ecommerce",
+      "minAppVersion": "1.0.35"
     },
     {
       "id": "dy-ecom-proof",
@@ -87,7 +103,8 @@
       "confirmMs": 400,
       "cooldownMs": 2500,
       "skipGuardrails": true,
-      "switch": "ecommerce"
+      "switch": "ecommerce",
+      "minAppVersion": "1.0.35"
     },
     {
       "id": "dy-shop-tag",
@@ -109,7 +126,8 @@
       "confirmMs": 400,
       "cooldownMs": 2500,
       "skipGuardrails": true,
-      "switch": "ecommerce"
+      "switch": "ecommerce",
+      "minAppVersion": "1.0.35"
     },
     {
       "id": "dy-live-card",
@@ -131,7 +149,8 @@
       "confirmMs": 500,
       "cooldownMs": 3000,
       "skipGuardrails": true,
-      "switch": "live"
+      "switch": "live",
+      "minAppVersion": "1.0.35"
     },
     {
       "id": "dy-live-selling",
@@ -154,7 +173,8 @@
       "confirmMs": 500,
       "cooldownMs": 3000,
       "skipGuardrails": true,
-      "switch": "live"
+      "switch": "live",
+      "minAppVersion": "1.0.35"
     }
   ]
 }

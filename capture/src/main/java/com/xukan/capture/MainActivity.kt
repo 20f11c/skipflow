@@ -72,6 +72,8 @@ private fun CaptureApp() {
     var lines by remember { mutableIntStateOf(0) }
     var bytes by remember { mutableLongStateOf(0L) }
     var adCount by remember { mutableIntStateOf(0) }
+    var overLimit by remember { mutableStateOf(false) }
+    var writeError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     // 更新检查状态
@@ -95,6 +97,8 @@ private fun CaptureApp() {
                 lines = l
                 bytes = b
                 adCount = ads
+                overLimit = withContext(Dispatchers.IO) { Capture.overDailyLimit(ctx) }
+                writeError = Jsonl.lastError
             }
             tick++
             delay(1000)
@@ -220,6 +224,25 @@ private fun CaptureApp() {
                 StatRow("已标记广告", "$adCount 条")
                 StatRow("自动采集", "$count 次")
                 StatRow("今日快照", "$lines 条 · ${formatBytes(bytes)}")
+                if (!writeError.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "写入失败：$writeError",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = Color(0xFFD70015),
+                    )
+                }
+                if (overLimit) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "已到今日采集上限（80MB），自动采集已暂停。\n" +
+                            "手动「标记广告」仍然可用；需要继续采集请清空今日数据。",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = Color(0xFFB25000),
+                    )
+                }
             }
 
             Spacer(Modifier.height(12.dp))

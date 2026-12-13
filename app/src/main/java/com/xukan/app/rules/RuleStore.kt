@@ -267,16 +267,7 @@ object RuleStore {
     // ---------------------------------------------------------- transport
 
     /** 版本号按段比较：1.10.0 > 1.9.0。非数字段按 0 处理。 */
-    private fun compareVersion(a: String, b: String): Int {
-        val va = a.split('.').mapNotNull { it.toIntOrNull() }
-        val vb = b.split('.').mapNotNull { it.toIntOrNull() }
-        for (i in 0 until maxOf(va.size, vb.size)) {
-            val x = va.getOrElse(i) { 0 }
-            val y = vb.getOrElse(i) { 0 }
-            if (x != y) return x - y
-        }
-        return 0
-    }
+    private fun compareVersion(a: String, b: String): Int = Version.compare(a, b)
 
     private fun decodeApiContent(raw: String): String {
         val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
@@ -522,6 +513,7 @@ object RuleStore {
             confirmMs = obj.optLong("confirmMs", 0L).coerceAtLeast(0L),
             skipGuardrails = obj.optBoolean("skipGuardrails", false),
             switch = obj.optString("switch", ""),
+            minAppVersion = obj.textOrNull("minAppVersion") ?: "",
             note = obj.textOrNull("note") ?: "",
         )
     }

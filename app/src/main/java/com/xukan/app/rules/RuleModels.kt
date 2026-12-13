@@ -139,6 +139,17 @@ data class RuleSpec(
      * 由用户决定要不要划走。
      */
     val switch: String = "",
+    /**
+     * 这条规则自身要求的最低 App 版本；不填表示跟随规则包的 minAppVersion。
+     *
+     * 为什么需要它：规则包级的 minAppVersion 是「整包丢弃」，
+     * 一旦新规则用了旧引擎不认识的新判据字段，旧版会连**其它能用的规则**一起丢掉。
+     * 而什么都不做又会让旧引擎静默忽略新字段、按旧逻辑误触发。
+     *
+     * 折中方案：包级 minAppVersion 保持宽松（让整包能加载），
+     * 用到新能力的规则自己标一条 minRuleVersion，旧引擎精确跳过这几条。
+     */
+    val minAppVersion: String = "",
     val note: String = "",
 )
 

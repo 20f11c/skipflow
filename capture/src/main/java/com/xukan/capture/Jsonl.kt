@@ -65,7 +65,12 @@ object Jsonl {
             out.flush()
             lastError = null
         }.onFailure { e ->
-            lastError = e.message ?: e.javaClass.simpleName
+            // 只记 message 会丢掉关键线索：IOException 和 SecurityException
+            // 的 message 可能都是 "Permission denied"，但成因完全不同。
+            // 这里带上异常类型，必要时附上最内层 cause。
+            val cause = generateSequence(e) { it.cause }.last()
+            lastError = "${e.javaClass.simpleName}: ${e.message}" +
+                if (cause !== e) " / ${cause.javaClass.simpleName}: ${cause.message}" else ""
             appendPrivate(ctx, name, bytes)
         }
     }
@@ -94,7 +99,11 @@ object Jsonl {
                 publicDir().listFiles()?.filter { it.name.startsWith(name) }?.sortedBy { it.name }
                     ?.forEach { sb.append(it.readText()) }
             }
-        }.onFailure { lastError = it.message }
+        }.onFailure {
+            val cause = generateSequence(it) { c -> c.cause }.last()
+            lastError = "${it.javaClass.simpleName}: ${it.message}" +
+                if (cause !== it) " / ${cause.javaClass.simpleName}: ${cause.message}" else ""
+        }
         return sb.toString()
     }
 
