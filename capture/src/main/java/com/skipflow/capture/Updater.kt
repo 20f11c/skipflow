@@ -26,6 +26,11 @@ object Updater {
 
     private const val API = "https://api.github.com/repos/20f11c/skipflow/releases/tags/debug"
     private const val ASSET_NAME = "capture-debug.apk"
+    private const val PREFS = "capture_updater"
+    private const val KEY_LAST_CHECK = "last_check_ms"
+
+    /** 两次自动检查的最短间隔；吸收切后台/旋转屏幕这类重复触发。 */
+    private const val AUTO_CHECK_INTERVAL_MS = 10L * 60 * 1000
 
     /** 下载进度回调。 */
     sealed class Result {
@@ -51,6 +56,20 @@ object Updater {
      * 所以 CI 在 release body 里额外写了 `capture-version` / `capture-code` 两行。
      * 这里只认这两行，绝不拿主 App 的 code 来比 —— 那是两个不同的计数体系。
      */
+    /** 启动时是否该自动检查更新。每次打开都查，10 分钟内重复启动跳过。 */
+    fun shouldAutoCheck(ctx: Context): Boolean {
+        val last = ctx.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_CHECK, 0L)
+        return System.currentTimeMillis() - last >= AUTO_CHECK_INTERVAL_MS
+    }
+
+    /** 记录已检查（自动检查用，手动检查不写）。 */
+    fun markChecked(ctx: Context) {
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+    }
+
     fun check(ctx: Context): Release? = runCatching {
         val conn = URL(API).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"

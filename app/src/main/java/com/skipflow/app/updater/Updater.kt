@@ -37,7 +37,17 @@ object Updater {
     private const val API_DEBUG = "https://api.github.com/repos/$OWNER/$REPO/releases/tags/debug"
     private const val PREFS = "sd_updater"
     private const val KEY_LAST_CHECK = "last_check_ms"
-    private const val CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
+
+    /**
+     * 两次**自动**检查之间的最短间隔。
+     *
+     * 设计要点：启动时每次都要检查（用户期望打开就知道有没有新版），
+     * 但不能真的每次都打 API —— 切后台再切回来、旋转屏幕都会触发
+     * LaunchedEffect，一小时内几十次请求会被 GitHub 限流。
+     * 10 分钟足够盖住这些抖动，又不影响正常使用节奏。
+     * 手动点「检查更新」不受这个限制。
+     */
+    private const val AUTO_CHECK_INTERVAL_MS = 10L * 60 * 1000
 
     /** 下载结果，交给 UI 决定怎么展示。 */
     sealed class DownloadResult {
@@ -54,19 +64,46 @@ object Updater {
         val notes: String,
     )
 
+    /**
+     * 检查结果。
+     *
+     * 原来 `check()` 只返回 `Release?`，null 同时表示「已是最新」和「网络失败」，
+     * 调用方无法区分 —— 手动检查时就没法给用户正确反馈
+     * （说「已是最新」其实可能是断网了）。这里把三种情况显式分开。
+     */
+    sealed class CheckResult {
+        /** 有新版本。 */
+        data class Update(val release: Release) : CheckResult()
+        /** 已是最新（成功请求，但没有更高版本）。 */
+        data object Latest : CheckResult()
+        /** 检查失败（网络、解析、GitHub 限流等）。 */
+        data class Failed(val reason: String) : CheckResult()
+    }
+
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun isDebug(ctx: Context): Boolean = ctx.packageName.endsWith(".debug")
 
-    /** 距上次检查超过一天才真正请求，避免每次启动都打 API。 */
+    /**
+     * 启动时是否该自动检查。
+     *
+     * 每次打开 App 都检查（这是用户期望），只有 10 分钟内的重复启动会被挡住，
+     * 用来吸收「切后台再回来」「旋转屏幕」这类不产生新信息的重复触发。
+     * 手动检查走 [check] 直接调用，不经过这里。
+     */
     fun shouldAutoCheck(ctx: Context): Boolean {
         val last = prefs(ctx).getLong(KEY_LAST_CHECK, 0L)
-        return System.currentTimeMillis() - last >= CHECK_INTERVAL_MS
+        return System.currentTimeMillis() - last >= AUTO_CHECK_INTERVAL_MS
     }
 
-    /** 检查是否有新版本；返回 null 表示已是最新或检查失败。 */
-    suspend fun check(ctx: Context): Release? = withContext(Dispatchers.IO) {
+    /**
+     * 检查更新。**手动与自动都走这里**，区别只在调用方是否先过 [shouldAutoCheck]。
+     *
+     * 无论成功失败都会记录检查时间（自动检查那条），
+     * 避免没有新版本时每次启动都重新打 API。
+     */
+    suspend fun check(ctx: Context): CheckResult = withContext(Dispatchers.IO) {
         val isDebug = isDebug(ctx)
         val api = if (isDebug) API_DEBUG else API_LATEST
         try {
@@ -79,7 +116,7 @@ object Updater {
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val root = JSONObject(body)
             val tag = root.optString("tag_name", "")
-            if (tag.isBlank()) return@withContext null
+            if (tag.isBlank()) return@withContext CheckResult.Failed("返回内容缺少 tag_name")
 
             // 从 APK 资源名找 download_url：正式 app-release.apk / 调试 app-debug.apk
             val assets = root.optJSONArray("assets")
@@ -94,7 +131,7 @@ object Updater {
                     }
                 }
             }
-            if (apkUrl.isBlank()) return@withContext null
+            if (apkUrl.isBlank()) return@withContext CheckResult.Failed("这个 release 里没有安装包")
 
             val currentCode = currentVersionCode(ctx)
             val releaseNotes = root.optString("body", "")
@@ -104,10 +141,13 @@ object Updater {
             // 只比 versionCode：它是整数，没有解析歧义。
             // 版本名不可靠 —— 调试版带 -debug 后缀（versionNameSuffix），
             // 按 '.' 切分时 "11-debug" 解析失败被丢弃，会让 1.0.11-debug 退化并误报。
-            if (incoming.first <= currentCode) return@withContext null
-
+            // 无论有没有新版本都要记这次检查时间。
+            // 原来只在「有新版本」时才记，导致没新版本时 timestamp 永远是旧值：
+            // 要么每次都重复请求 API，要么（配合 24h 冷却）让人以为不检查了。
             prefs(ctx).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
-            Release(
+
+            if (incoming.first <= currentCode) return@withContext CheckResult.Latest
+            CheckResult.Update(Release(
                 tag = tag,
                 versionName = incoming.second,
                 versionCode = incoming.first,
@@ -118,9 +158,17 @@ object Updater {
                     .joinToString("\n")
                     .trim()
                     .take(300),
-            )
-        } catch (_: Exception) {
-            null // 网络失败静默忽略，不打扰用户
+            ))
+        } catch (e: Exception) {
+            // 区分失败原因：断网、超时、GitHub 限流，手动检查时能告诉用户到底怎么了
+            val msg = when {
+                e is java.net.UnknownHostException -> "网络不可用"
+                e is java.net.SocketTimeoutException -> "连接超时"
+                e.message?.contains("403") == true -> "请求过于频繁，请稍后再试"
+                e.message?.contains("404") == true -> "发布页不存在"
+                else -> e.message ?: e.javaClass.simpleName
+            }
+            CheckResult.Failed(msg)
         }
     }
 

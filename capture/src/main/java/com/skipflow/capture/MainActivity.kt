@@ -76,9 +76,39 @@ private fun CaptureApp() {
     var writeError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    /** 下载并安装指定版本。按钮两条路径（已知/新查到）共用。 */
+    fun startDownload(rel: Updater.Release) {
+        downloadState = Updater.Result.Progress(0, -1)
+        // download() 在 IO 线程回调，Compose state 必须回主线程改
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                Updater.download(ctx, rel.url) { r ->
+                    main.post {
+                        downloadState = r
+                        if (r is Updater.Result.Done) Updater.install(ctx, r.uri)
+                    }
+                }
+            }
+        }
+    }
+
     // 更新检查状态
     var checking by remember { mutableStateOf(false) }
     var downloadState by remember { mutableStateOf<Updater.Result?>(null) }
+    // 启动时检查到的新版本；非空则在卡片上提示「有新版本 vX」
+    var pendingUpdate by remember { mutableStateOf<Updater.Release?>(null) }
+
+    // 启动检查更新：每次打开都查（10 分钟内重复启动跳过），只提示不自动装。
+    // 采集器是工具，用户通常希望及时拿到修复，但直接下载会打断当前采集，
+    // 所以只标记「有新版本」，由用户点按钮决定何时更新。
+    LaunchedEffect(Unit) {
+        if (Updater.shouldAutoCheck(ctx)) {
+            val rel = withContext(Dispatchers.IO) { Updater.check(ctx) }
+            Updater.markChecked(ctx)
+            if (rel != null) pendingUpdate = rel
+        }
+    }
 
     LaunchedEffect(Unit) {
         var tick = 0
@@ -262,7 +292,12 @@ private fun CaptureApp() {
                                 }
                                 is Updater.Result.Done -> "下载完成，正在安装"
                                 is Updater.Result.Failed -> "失败：${st.reason}"
-                                null -> if (checking) "检查中…" else "采集器版本 ${BuildConfig.VERSION_NAME}"
+                                null -> when {
+                                    checking -> "检查中…"
+                                    pendingUpdate != null ->
+                                        "有新版本 ${pendingUpdate?.versionName}，点击更新"
+                                    else -> "采集器版本 ${BuildConfig.VERSION_NAME}"
+                                }
                             },
                             fontSize = 12.sp,
                             color = Color(0xFF6A6A70),
@@ -273,6 +308,13 @@ private fun CaptureApp() {
                             if (downloadState is Updater.Result.Progress) {
                                 Updater.cancel()
                                 downloadState = null
+                                return@OutlinedButton
+                            }
+                            // 启动时已经查到新版本就直接用，避免点一下又白等一轮网络
+                            val known = pendingUpdate
+                            if (known != null) {
+                                pendingUpdate = null
+                                startDownload(known)
                                 return@OutlinedButton
                             }
                             checking = true
@@ -286,19 +328,7 @@ private fun CaptureApp() {
                                         android.widget.Toast.LENGTH_SHORT,
                                     ).show()
                                 } else {
-                                    downloadState = Updater.Result.Progress(0, -1)
-                                    // download() 在 IO 线程回调，Compose state 必须回主线程改
-                                    val main = android.os.Handler(android.os.Looper.getMainLooper())
-                                    withContext(Dispatchers.IO) {
-                                        Updater.download(ctx, rel.url) { r ->
-                                            main.post {
-                                                downloadState = r
-                                                if (r is Updater.Result.Done) {
-                                                    Updater.install(ctx, r.uri)
-                                                }
-                                            }
-                                        }
-                                    }
+                                    startDownload(rel)
                                 }
                             }
                         },

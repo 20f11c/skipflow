@@ -21,8 +21,8 @@ plugins {
  * - dev 合并到 main 发布正式版 → RELEASE_VERSION_CODE +1，RELEASE_VERSION_NAME +0.0.1，
  *   并在 CHANGELOG.md 补对应版本段落
  */
-val RELEASE_VERSION_NAME = "1.0.2"
-val RELEASE_VERSION_CODE = 3
+val RELEASE_VERSION_NAME = "1.0.3"
+val RELEASE_VERSION_CODE = 4
 /**
  * 调试版版本线：干净的点分版本号，不带 debug 字样。
  *
@@ -30,8 +30,8 @@ val RELEASE_VERSION_CODE = 3
  * 装在一起不会冲突，所以版本号不需要靠 -debug 后缀区分 —— 那样只会让
  * 设置页和更新提示里的版本号又长又难看。两条线各自独立递增即可。
  */
-val DEBUG_VERSION_NAME = "1.0.3"
-val DEBUG_VERSION_CODE = 4
+val DEBUG_VERSION_NAME = "1.0.4"
+val DEBUG_VERSION_CODE = 5
 
 /**
  * 正式版签名配置。凭据放 `keystore.properties`（已 gitignore，**必须自行备份**：
