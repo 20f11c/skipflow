@@ -65,6 +65,19 @@ data class RuleSpec(
      */
     val exclude: List<String> = emptyList(),
     /**
+     * 正向前置条件（文案版）：**整页文案必须全部包含这些子串**，否则整条不命中。
+     *
+     * 与 [exclude] 的区别是思路相反：
+     * - `exclude` 是「出现这些就排除」，属于**否定式**，需要穷举所有不该处理的页面；
+     * - `require` 是「必须先是这种页面」，属于**肯定式**，只需描述目标页面的骨架。
+     *
+     * 为什么需要 require：信息流之外还有很多页面类型（商品详情、店铺主页、
+     * 商品列表、搜索结果…），用 exclude 一个个排除会一直漏。
+     * 反过来先确认「这是信息流视频页」（有底部导航「首页」「朋友」），
+     * 不满足就完全不动，能一次性覆盖所有非视频页。
+     */
+    val require: List<String> = emptyList(),
+    /**
      * 排除条件（结构版）：树里存在处于该状态的节点时，整条不命中。
      *
      * 与 [exclude] 是同一语义的两个维度 —— 一个按文案排除，一个按控件状态排除。
@@ -73,10 +86,16 @@ data class RuleSpec(
      * `excludeState = "editable"`（有输入框 = 评论/搜索面板展开）。
      */
     val excludeState: String = "",
+    /** 正向前置条件（结构版）：树里**必须存在**处于该状态的节点，否则整条不命中。 */
+    val requireState: String = "",
     /** 整页文案长度上限，用来把「正剧播放器」和「几乎没有文案的广告页」区分开。 */
     val maxPageTextLen: Int = -1,
+    /** 整页文案长度下限：文案太短说明不是信息流页（信息流必然有大段描述）。 */
+    val minPageTextLen: Int = -1,
     /** 节点数上限，稀疏树兜底用。 */
     val maxNodes: Int = -1,
+    /** 节点数下限：信息流视频页节点数不会太少（实测中位 150）。 */
+    val minNodes: Int = -1,
     /** 命中节点相对屏幕的尺寸上限，用来排除整页创意容器。 */
     val maxWidthRatio: Float = -1f,
     val maxHeightRatio: Float = -1f,

@@ -210,6 +210,24 @@ object RuleEngine {
     ): Pair<DramaActionType, AccessibilityNodeInfo?>? {
         val action = actionTypeOf(spec.action) ?: return null
 
+        // ===== 页面前置条件（与具体判据无关，先统一过一遍）=====
+        // 设计原则：这些原语描述「这是不是一个该处理的页面」，与「是不是广告」分开。
+        // 规则作者先框定作用范围，再写命中判据，两者互不干扰。
+
+        // 1) 文案必须全含（肯定式）：描述目标页面骨架，如信息流底部的「首页」「朋友」
+        if (spec.require.isNotEmpty() &&
+            !spec.require.all { it.isNotBlank() && pageText.contains(it) }
+        ) return null
+
+        // 2) 控件状态必须存在（肯定式）：如「必须有可滚动容器」
+        if (spec.requireState.isNotBlank() &&
+            !matchNodeStateNamed(spec.requireState, nodes)
+        ) return null
+
+        // 3) 数量区间：文案/节点太少说明不是信息流页，太多说明是长列表
+        if (spec.minPageTextLen >= 0 && pageText.length < spec.minPageTextLen) return null
+        if (spec.minNodes >= 0 && nodes.size < spec.minNodes) return null
+
         // 排除条件优先于一切判据：命中任一就整条不成立。
         // 放在最前面是为了让语义最简单 —— 「这一页不是我要处理的那类页面」，
         // 后面所有判据都不用再算。
