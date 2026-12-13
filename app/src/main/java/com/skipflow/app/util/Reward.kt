@@ -91,7 +91,7 @@ object Reward {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "用微信扫一扫识别，支持一下续看 😊")
+            putExtra(Intent.EXTRA_TEXT, "用微信扫一扫识别，支持一下 SkipFlow 😊")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(intent, "把赞赏码发到（选微信）")

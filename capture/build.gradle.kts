@@ -7,10 +7,10 @@ plugins {
  * 无障碍数据采集器。
  *
  * 独立 App，只做一件事：把前台应用的节点树抓下来存成 JSONL，
- * 供离线分析（写规则、找特征）。不参与续看的自动化逻辑。
+ * 供离线分析（写规则、找特征）。不参与 SkipFlow 的自动化逻辑。
  *
- * 为什么独立：采集时只关心「当前屏幕有什么」，不需要续看的规则引擎；
- * 而且它的输出量比续看的日志大得多，混在一起不好管理。
+ * 为什么独立：采集时只关心「当前屏幕有什么」，不需要 SkipFlow 的规则引擎；
+ * 而且它的输出量比 SkipFlow 的日志大得多，混在一起不好管理。
  */
 android {
     namespace = "com.skipflow.capture"
@@ -21,8 +21,8 @@ android {
         applicationId = "com.skipflow.capture"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     signingConfigs {

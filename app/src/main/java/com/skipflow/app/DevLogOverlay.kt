@@ -155,7 +155,7 @@ object DevLogOverlay {
             typeface = Typeface.MONOSPACE
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            text = "续看日志"
+            text = "SkipFlow 日志"
             setOnClickListener {
                 expanded = !expanded
                 bodyScroll?.visibility = if (expanded) View.VISIBLE else View.GONE
@@ -221,7 +221,7 @@ object DevLogOverlay {
         if (force || entries.size != lastCount) {
             lastCount = entries.size
             title.text = buildString {
-                append("续看日志 ")
+                append("SkipFlow 日志 ")
                 append(entries.size)
                 append("/")
                 append(DevLog.MAX_ENTRIES)
