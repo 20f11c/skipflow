@@ -52,28 +52,11 @@ android {
         applicationId = "com.xukan.app"
         minSdk = 24
         targetSdk = 36
-        // 默认用正式版版本；debug 版在下方 applicationVariants 里覆盖成独立版本线。
+        // 默认用正式版版本；debug 版在下方 androidComponents 里覆盖成独立版本线。
         versionCode = RELEASE_VERSION_CODE
         versionName = RELEASE_VERSION_NAME
     }
 
-    /**
-     * debug 版使用独立的版本线（干净版本号，不带 debug 后缀）。
-     *
-     * 直接覆盖 APK output 的 versionName / versionCode 为 DEBUG_*。
-     * 因为包名和签名都与正式版不同，两者可以共存，不需要后缀区分。
-     */
-    applicationVariants.configureEach {
-        if (buildType.name == "debug") {
-            outputs.configureEach {
-                @Suppress("DEPRECATION")
-                (this as? com.android.build.gradle.internal.api.ApkVariantOutputImpl)?.apply {
-                    versionNameOverride = DEBUG_VERSION_NAME
-                    versionCodeOverride = DEBUG_VERSION_CODE
-                }
-            }
-        }
-    }
 
     signingConfigs {
         /**
@@ -157,6 +140,24 @@ android {
 
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module")
+    }
+}
+
+/**
+ * debug 版使用独立的版本线（干净版本号，不带 debug 后缀）。
+ *
+ * AGP 9 移除了旧的 applicationVariants API，改用 androidComponents。
+ * 直接改写 variant 的 versionName / versionCode 为 DEBUG_*：
+ * 正式版与调试版包名、签名都不同，可以共存，不需要靠后缀区分。
+ */
+androidComponents {
+    onVariants { variant ->
+        if (variant.buildType == "debug") {
+            variant.outputs.forEach { output ->
+                output.versionName.set(DEBUG_VERSION_NAME)
+                output.versionCode.set(DEBUG_VERSION_CODE)
+            }
+        }
     }
 }
 
