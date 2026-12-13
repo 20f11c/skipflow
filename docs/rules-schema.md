@@ -34,7 +34,7 @@
   "package": "com.phoenix.read",
   "version": "2026.12.11",
   "minAppVersion": "1.4.0",
-  "homepage": "https://github.com/20f11c/xukan",
+  "homepage": "https://github.com/20f11c/skipflow",
   "switches": [],
   "rules": []
 }

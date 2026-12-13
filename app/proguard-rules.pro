@@ -9,8 +9,8 @@
 # ---- 四大组件 ----
 # Manifest 里声明的名字不会被 R8 改写（AGP 自动处理），
 # 但显式 keep 一层更稳：无障碍服务由系统按名字绑定，改名会导致服务连不上。
--keep class com.xukan.app.accessibility.AutoPlayAccessibilityService { *; }
--keep class com.xukan.app.accessibility.KeepAliveService { *; }
+-keep class com.skipflow.app.accessibility.AutoPlayAccessibilityService { *; }
+-keep class com.skipflow.app.accessibility.KeepAliveService { *; }
 
 # ---- Compose ----
 # Compose 的 @Composable 会生成大量合成方法，R8 优化可能破坏其调用约定。
@@ -25,9 +25,9 @@
 # ---- 规则模型 ----
 # RuleSpec / RulePackage 等是纯数据类，字段名用于日志与调试输出。
 # 混淆后字段名变成 a/b/c，排查规则问题时看不懂，代价只是包体略大。
--keepclassmembers class com.xukan.app.rules.RuleSpec { <fields>; }
--keepclassmembers class com.xukan.app.rules.RulePackage { <fields>; }
--keepclassmembers class com.xukan.app.rules.RuleSwitch { <fields>; }
+-keepclassmembers class com.skipflow.app.rules.RuleSpec { <fields>; }
+-keepclassmembers class com.skipflow.app.rules.RulePackage { <fields>; }
+-keepclassmembers class com.skipflow.app.rules.RuleSwitch { <fields>; }
 
 # ---- 保留行号 ----
 # 崩溃栈里没有行号等于没法定位。这两个选项不增加包体风险，只是让混淆后的

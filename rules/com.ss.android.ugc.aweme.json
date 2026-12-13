@@ -4,7 +4,7 @@
   "package": "com.ss.android.ugc.aweme",
   "version": "2026.12.13.7",
   "minAppVersion": "1.0.0",
-  "homepage": "https://github.com/20f11c/xukan",
+  "homepage": "https://github.com/20f11c/skipflow",
   "switches": [
     {
       "id": "live",

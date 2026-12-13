@@ -41,5 +41,5 @@ if __name__ == "__main__":
     tag = sys.argv[1] if len(sys.argv) > 1 else ""
     notes = extract(tag)
     if not notes:
-        notes = f"正式版 {tag}。包名 com.xukan.app，与调试版可共存。"
+        notes = f"正式版 {tag}。包名 com.skipflow.app，与调试版可共存。"
     print(notes)

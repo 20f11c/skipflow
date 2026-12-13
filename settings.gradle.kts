@@ -20,6 +20,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "xukan"
+rootProject.name = "skipflow"
 include(":app")
 include(":capture")

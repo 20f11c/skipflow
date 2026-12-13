@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">无障碍采集</string>
+    <string name="app_name">SkipFlow Capture</string>
     <string name="accessibility_service_desc">采集目标应用的界面节点树，写入本机文件用于分析。只读取界面内容，不执行点击、滑动，也不截图。</string>
 </resources>

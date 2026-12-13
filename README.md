@@ -7,10 +7,10 @@
 规则驱动的 Android 无障碍自动化工具 —— 本机判定、不上传界面内容。
 内置红果与抖音规则，装好就能用；引擎本身不绑定任何应用。
 
-[![下载 APK](https://img.shields.io/badge/APK-1.0.22-007AFF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/20f11c/xukan/releases/latest)
-[![官网](https://img.shields.io/badge/Website-20f11c.github.io%2Fxukan-5856D6?style=for-the-badge&logo=github&logoColor=white)](https://20f11c.github.io/xukan/)
+[![下载 APK](https://img.shields.io/badge/APK-1.0.22-007AFF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/20f11c/skipflow/releases/latest)
+[![官网](https://img.shields.io/badge/Website-20f11c.github.io%2Fskipflow-5856D6?style=for-the-badge&logo=github&logoColor=white)](https://20f11c.github.io/skipflow/)
 
-[![CI](https://github.com/20f11c/xukan/actions/workflows/android.yml/badge.svg)](https://github.com/20f11c/xukan/actions/workflows/android.yml)
+[![CI](https://github.com/20f11c/skipflow/actions/workflows/android.yml/badge.svg)](https://github.com/20f11c/skipflow/actions/workflows/android.yml)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Compose-BOM_2025.06-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
@@ -18,7 +18,7 @@
 
 </div>
 
-**官网 <https://20f11c.github.io/xukan/>** —— 一页看完全部：支持的应用、护栏、安装方式。
+**官网 <https://20f11c.github.io/skipflow/>** —— 一页看完全部：支持的应用、护栏、安装方式。
 
 <div align="center">
 
@@ -89,7 +89,7 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 | 项 | 说明 |
 |---|---|
-| 主源 | jsDelivr 镜像 `cdn.jsdelivr.net/gh/20f11c/xukan@main/rules/<包名>.json`（红果、抖音各一份） |
+| 主源 | jsDelivr 镜像 `cdn.jsdelivr.net/gh/20f11c/skipflow@main/rules/<包名>.json`（红果、抖音各一份） |
 | 备源 | GitHub raw（国内多数网络不可达，仅作兜底） |
 | 第三方源 | 任意 `https://` 开头的 JSON，无需签名 |
 | 失败处理 | 沿用上次缓存 → 回退内置规则，界面显示失败原因并可就地重试 |
@@ -98,7 +98,7 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 ## 无障碍数据采集器
 
-写规则的前提是知道「广告那一屏无障碍到底读到什么」。`capture/` 是一个独立 App（包名 `com.xukan.capture`），只做采集，不参与续看的自动化：
+写规则的前提是知道「广告那一屏无障碍到底读到什么」。`capture/` 是一个独立 App（包名 `com.skipflow.capture`），只做采集，不参与续看的自动化：
 
 1. 打开采集器，开启无障碍服务，打开「标记悬浮条」（需要「显示在其他应用上层」授权）。
 2. 打开目标应用正常刷，看到广告就点悬浮条上的「标记广告」。
@@ -176,7 +176,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```bash
 adb logcat -s SDA11y:V DramaDetector:V SDRuleEngine:V
 # 采集器（独立 App）单独看：
-adb logcat --pid=$(adb shell pidof com.xukan.capture)
+adb logcat --pid=$(adb shell pidof com.skipflow.capture)
 ```
 
 - **版本号**：改版本号编辑 `app/build.gradle.kts` 顶部的版本常量，版本显示在 设置 → 版本。发布说明见 [CHANGELOG.md](CHANGELOG.md)。

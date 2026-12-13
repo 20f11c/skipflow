@@ -126,7 +126,7 @@ jobs:
         run: |
           TAG=debug
           # 调试包的 tag 是固定的 "debug"，不是版本号，所以版本信息写进 body：
-          # 更新器解析 xukan-version / xukan-code 两行来判断是否有新版。
+          # 更新器解析 skipflow-version / skipflow-code 两行来判断是否有新版。
           # 调试版和正式版是两条独立版本线，这里读 DEBUG_* 常量，不能读 defaultConfig。
           VER=$(grep -oP 'val DEBUG_VERSION_NAME = "\K[^"]+' app/build.gradle.kts | head -1)
           CODE=$(grep -oP 'val DEBUG_VERSION_CODE = \K\d+' app/build.gradle.kts | head -1)
@@ -135,8 +135,8 @@ jobs:
           CAP_CODE=$(grep -oP 'versionCode = \K\d+' capture/build.gradle.kts | head -1)
           BODY="dev 分支每次构建覆盖同一个包。带 .debug 后缀，可与正式版共存。调试版版本独立于正式版，按日常改动递增。
 
-          xukan-version: ${VER}
-          xukan-code: ${CODE}
+          skipflow-version: ${VER}
+          skipflow-code: ${CODE}
           capture-version: ${CAP_VER}
           capture-code: ${CAP_CODE}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
@@ -148,7 +148,7 @@ jobs:
             gh release edit "$TAG" --notes "$BODY"
           fi
           gh release upload "$TAG" app/build/outputs/apk/debug/*.apk --clobber
-          # 采集器是独立 App（包名 com.xukan.capture），单独传一份
+          # 采集器是独立 App（包名 com.skipflow.capture），单独传一份
           if ls capture/build/outputs/apk/debug/*.apk >/dev/null 2>&1; then
             cp capture/build/outputs/apk/debug/*.apk capture-debug.apk
             gh release upload "$TAG" capture-debug.apk --clobber

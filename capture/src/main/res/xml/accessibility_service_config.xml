@@ -22,4 +22,4 @@
     android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_service_desc"
     android:notificationTimeout="150"
-    android:settingsActivity="com.xukan.capture.MainActivity" />
+    android:settingsActivity="com.skipflow.capture.MainActivity" />
