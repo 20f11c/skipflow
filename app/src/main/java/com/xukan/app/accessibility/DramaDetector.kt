@@ -956,18 +956,19 @@ class DramaDetector(private val service: AccessibilityService) {
                 win.type != AccessibilityWindowInfo.TYPE_SYSTEM
             ) continue
             val root = try { win.root } catch (_: Throwable) { null } ?: continue
-            try {
-                val pkg = root.packageName?.toString()
-                if (pkg in NON_TARGET_PACKAGES) continue
-                if (!win.isActive && pkg != fgPkg) continue
-                val before = out.size
-                collectNodes(root, out)
-                // 根节点通常没有文案、不会被加进 out，需要单独回收。
-                // 原来用 out.none { it === root } 判断 —— 那是每处理一个窗口
-                // 就把整个节点列表线性扫一遍（150 个节点 × N 个窗口）。
-                // 改成只在「本窗口新增的部分」里找，代价与窗口节点数成正比。
-                if (!containsIdentity(out, before, root)) recycleQuietly(root)
+            val pkg = runCatching { root.packageName?.toString() }.getOrNull()
+            // 跳过的窗口要把 root 回收掉，否则句柄泄漏
+            if (pkg == null || pkg in NON_TARGET_PACKAGES || (!win.isActive && pkg != fgPkg)) {
+                recycleQuietly(root)
+                continue
             }
+            val before = out.size
+            collectNodes(root, out)
+            // 根节点通常没有文案、不会被加进 out，需要单独回收。
+            // 原来用 out.none { it === root } 判断 —— 那是每处理一个窗口
+            // 就把整个节点列表线性扫一遍（150 个节点 × N 个窗口）。
+            // 改成只在「本窗口新增的区间」里找，代价与新增节点数成正比。
+            if (!containsIdentity(out, before, root)) recycleQuietly(root)
         }
         if (out.isEmpty()) {
             val root = try { service.rootInActiveWindow } catch (_: Throwable) { null }
