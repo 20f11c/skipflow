@@ -39,12 +39,15 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "使用 sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          # runner 自带的 cmdline-tools 可能太旧，仓库清单里没有 android-37
-          # （实测报 "Failed to find package 'platforms;android-37'"）。
-          # 先把 cmdline-tools 自身升到最新，它才会知道新平台的包名。
+          # runner 自带的 cmdline-tools 太旧，不认识 android-37
+          # （实测 "Failed to find package 'platforms;android-37'"）。
+          # 升级 cmdline-tools 后 sdkmanager 会落到 latest-2 之类的目录，
+          # 所以装完要重新扫描路径，不能写死 latest。
           "$SDKMANAGER" --install "cmdline-tools;latest" >/dev/null 2>&1 || true
-          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
+          SDKMANAGER="$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)"
+          SDKMANAGER="${SDKMANAGER:-$(command -v sdkmanager)}"
+          echo "升级后使用 sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" --install "platforms;android-37" "platform-tools" >/dev/null
           "$SDKMANAGER" --install "build-tools;37.0.0" >/dev/null 2>&1 || \
             echo "build-tools 37.0.0 不可用，交给 Gradle 自动解析"
