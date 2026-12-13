@@ -76,6 +76,12 @@ private fun CaptureApp() {
     var writeError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    // 更新检查状态
+    var checking by remember { mutableStateOf(false) }
+    var downloadState by remember { mutableStateOf<Updater.Result?>(null) }
+    // 启动时检查到的新版本；非空则在卡片上提示「有新版本 vX」
+    var pendingUpdate by remember { mutableStateOf<Updater.Release?>(null) }
+
     /** 下载并安装指定版本。按钮两条路径（已知/新查到）共用。 */
     fun startDownload(rel: Updater.Release) {
         downloadState = Updater.Result.Progress(0, -1)
@@ -93,11 +99,6 @@ private fun CaptureApp() {
         }
     }
 
-    // 更新检查状态
-    var checking by remember { mutableStateOf(false) }
-    var downloadState by remember { mutableStateOf<Updater.Result?>(null) }
-    // 启动时检查到的新版本；非空则在卡片上提示「有新版本 vX」
-    var pendingUpdate by remember { mutableStateOf<Updater.Release?>(null) }
 
     // 启动检查更新：每次打开都查（10 分钟内重复启动跳过），只提示不自动装。
     // 采集器是工具，用户通常希望及时拿到修复，但直接下载会打断当前采集，
