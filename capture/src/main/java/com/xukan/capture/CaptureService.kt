@@ -2,6 +2,7 @@ package com.xukan.capture
 
 import android.accessibilityservice.AccessibilityService
 import android.os.Handler
+import android.util.Log
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -85,9 +86,12 @@ class CaptureService : AccessibilityService() {
      * 构造大 JSON 和写 MediaStore，全放在主线程必然 ANR（"等待应用响应"弹窗）。
      * 单线程而不是线程池：采集本身要串行，多线程只会互相抢 IPC。
      */
-    private val worker = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "capture-worker").apply { isDaemon = true }
-    }
+    private var worker: java.util.concurrent.ExecutorService = newWorker()
+
+    private fun newWorker(): java.util.concurrent.ExecutorService =
+        Executors.newSingleThreadExecutor { r ->
+            Thread(r, "capture-worker").apply { isDaemon = true }
+        }
 
     @Volatile
     private var lastGood: Good? = null
@@ -107,6 +111,8 @@ class CaptureService : AccessibilityService() {
         // 服务被系统杀掉再拉起时，busy 可能还停在 true（上一次的中途回调已丢失），
         // 不清掉的话所有后续标记都会报「上次还没抓完」。
         busy.set(false)
+        // worker 可能在上次解绑时被 shutdown，这里重建一个可用的。
+        if (worker.isShutdown) worker = newWorker()
         handler.removeCallbacks(poll)
         handler.postDelayed(poll, POLL_MS)
     }
@@ -122,9 +128,27 @@ class CaptureService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        // 关掉 worker：线程池不显式 shutdown 会一直挂着，服务被反复重启时越积越多。
+        runCatching { worker.shutdownNow() }
+        // busy 可能停在 true（上一次任务被中断，回调没机会复位），
+        // 不清掉的话下次连上后所有采集都会被判成「上次还没抓完」。
+        busy.set(false)
         Jsonl.closeAll()
         instance = null
         super.onDestroy()
+    }
+
+    /**
+     * 用户主动关闭无障碍服务时的清理。
+     *
+     * 系统在这里之后可能不再调用 onDestroy（取决于解绑方式），
+     * 所以资源释放也挂一份在这里。
+     */
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        runCatching { worker.shutdownNow() }
+        busy.set(false)
+        Jsonl.closeAll()
+        return super.onUnbind(intent)
     }
 
     // ------------------------------------------------------------ 自动采集
@@ -137,6 +161,11 @@ class CaptureService : AccessibilityService() {
      */
     private fun capture(reason: String) {
         if (!enabled) return
+        // 当天数据到上限就停自动采集。手动标记不受影响 —— 那是用户主动操作。
+        if (Capture.overDailyLimit(this)) {
+            if (BuildConfig.DEBUG) Log.w("CaptureService", "当天采集量已达上限，暂停自动采集")
+            return
+        }
         val now = System.currentTimeMillis()
         if (now - lastCaptureAt < MIN_GAP_MS) return
         // busy 在进入后台线程前就想占住，避免事件风暴时排出一堆任务

@@ -171,6 +171,28 @@ object Capture {
         return Snapshot(id, 0)
     }
 
+    /**
+     * 当天数据超过这个大小就停止自动采集。
+     *
+     * 实测 18 分钟产生 15MB，重度使用一天能到几个 GB —— 会直接撑爆手机存储，
+     * 而且用户往往意识不到。到上限后只停「自动采集」，手动标记仍然可用
+     * （那是用户主动的一次操作，不应该被限额挡掉）。
+     */
+    private const val DAILY_LIMIT_BYTES = 80L * 1024 * 1024
+
+    /** 上限检查的缓存（查询 MediaStore 有开销，不必每次采集都查）。 */
+    @Volatile private var limitCheckedAt = 0L
+    @Volatile private var limitExceeded = false
+
+    /** 当天文件是否已超过上限；每 60 秒才真正查一次。 */
+    fun overDailyLimit(ctx: Context): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - limitCheckedAt < 60_000L) return limitExceeded
+        limitCheckedAt = now
+        limitExceeded = Jsonl.sizeOf(ctx, nodesFile()) > DAILY_LIMIT_BYTES
+        return limitExceeded
+    }
+
     /** 当天快照数（行数）与字节数。 */
     fun stats(ctx: Context): Pair<Int, Long> = runCatching {
         Jsonl.countLines(ctx, nodesFile()) to Jsonl.sizeOf(ctx, nodesFile())
