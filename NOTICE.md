@@ -8,7 +8,7 @@
 
 ### 我们参考了什么
 
-本项目的无障碍检测链路（`app/src/main/java/com/xukan/app/accessibility/`）是在阅读并实测
+本项目的无障碍检测链路（`app/src/main/java/com/skipflow/app/accessibility/`）是在阅读并实测
 ad-auto 的实现之后重写的，以下内容直接源自该项目：
 
 | 内容 | 落在本项目的位置 |

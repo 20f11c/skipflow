@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">续看</string>
+    <string name="app_name">SkipFlow</string>
     <string name="accessibility_service_desc">自动续播与广告跳过服务。监听目标应用的界面变化，按规则判断片尾提示与广告浮层，自动上滑或点击。规则可扩展，适配哪些应用由规则包决定。</string>
 </resources>

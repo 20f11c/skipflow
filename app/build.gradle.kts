@@ -13,7 +13,7 @@ plugins {
  * 发布时必须人为挑一个数字，容易乱。
  *
  * CI 读版本时也读这两个常量：
- * - debug release 的 xukan-version/code 读 DEBUG_*（调试版更新器用）
+ * - debug release 的 skipflow-version/code 读 DEBUG_*（调试版更新器用）
  * - 正式版 release 的 tag 读 RELEASE_*（正式版更新器用）
  *
  * 发版规则：
@@ -21,17 +21,17 @@ plugins {
  * - dev 合并到 main 发布正式版 → RELEASE_VERSION_CODE +1，RELEASE_VERSION_NAME +0.0.1，
  *   并在 CHANGELOG.md 补对应版本段落
  */
-val RELEASE_VERSION_NAME = "1.0.23"
-val RELEASE_VERSION_CODE = 43
+val RELEASE_VERSION_NAME = "1.0.0"
+val RELEASE_VERSION_CODE = 1
 /**
  * 调试版版本线：干净的点分版本号，不带 debug 字样。
  *
- * 正式版与调试版用不同签名、不同包名（com.xukan.app / com.xukan.app.debug），
+ * 正式版与调试版用不同签名、不同包名（com.skipflow.app / com.skipflow.app.debug），
  * 装在一起不会冲突，所以版本号不需要靠 -debug 后缀区分 —— 那样只会让
  * 设置页和更新提示里的版本号又长又难看。两条线各自独立递增即可。
  */
-val DEBUG_VERSION_NAME = "1.0.39"
-val DEBUG_VERSION_CODE = 42
+val DEBUG_VERSION_NAME = "1.0.1"
+val DEBUG_VERSION_CODE = 2
 
 /**
  * 正式版签名配置。凭据放 `keystore.properties`（已 gitignore，**必须自行备份**：
@@ -44,12 +44,12 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "com.xukan.app"
+    namespace = "com.skipflow.app"
     compileSdk = 36
     buildToolsVersion = "36.1.0"
 
     defaultConfig {
-        applicationId = "com.xukan.app"
+        applicationId = "com.skipflow.app"
         minSdk = 24
         targetSdk = 36
         // 默认用正式版版本；debug 版在下方 androidComponents 里覆盖成独立版本线。

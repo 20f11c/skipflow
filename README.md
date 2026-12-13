@@ -1,16 +1,16 @@
 <div align="center">
 
-# ⏭️ 续看
+# ⏭️ SkipFlow
 
 **广告划走，下一集自动续上。**
 
 规则驱动的 Android 无障碍自动化工具 —— 本机判定、不上传界面内容。
 内置红果与抖音规则，装好就能用；引擎本身不绑定任何应用。
 
-[![下载 APK](https://img.shields.io/badge/APK-1.0.22-007AFF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/20f11c/xukan/releases/latest)
-[![官网](https://img.shields.io/badge/Website-20f11c.github.io%2Fxukan-5856D6?style=for-the-badge&logo=github&logoColor=white)](https://20f11c.github.io/xukan/)
+[![下载 APK](https://img.shields.io/badge/APK-1.0.22-007AFF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/20f11c/skipflow/releases/latest)
+[![官网](https://img.shields.io/badge/Website-20f11c.github.io%2Fskipflow-5856D6?style=for-the-badge&logo=github&logoColor=white)](https://20f11c.github.io/skipflow/)
 
-[![CI](https://github.com/20f11c/xukan/actions/workflows/android.yml/badge.svg)](https://github.com/20f11c/xukan/actions/workflows/android.yml)
+[![CI](https://github.com/20f11c/skipflow/actions/workflows/android.yml/badge.svg)](https://github.com/20f11c/skipflow/actions/workflows/android.yml)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Compose-BOM_2025.06-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
@@ -18,7 +18,7 @@
 
 </div>
 
-**官网 <https://20f11c.github.io/xukan/>** —— 一页看完全部：支持的应用、护栏、安装方式。
+**官网 <https://20f11c.github.io/skipflow/>** —— 一页看完全部：支持的应用、护栏、安装方式。
 
 <div align="center">
 
@@ -32,7 +32,7 @@
 
 ## 简介
 
-Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无障碍服务是唯一能拿到界面节点树、也能派发手势的正规通道，「续看」就是把这条路做成通用引擎：
+Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无障碍服务是唯一能拿到界面节点树、也能派发手势的正规通道，「SkipFlow」就是把这条路做成通用引擎：
 
 - **引擎不绑定应用**：一次判定 = 读到的节点树 + 一份规则包。规则里写清「看到什么文案 / 控件就做什么动作」。
 - **规则是数据不是代码**：App 按 URL 拉取 JSON，校验后缓存；失败沿用上次缓存，再失败回退内置规则。动作与安全护栏永远在本机代码里，远程规则改不动。
@@ -74,10 +74,10 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 ## 使用
 
-支持 Android 7.0+（`minSdk 24`）。续看本体不截图、不申请截图权限，判定只读无障碍节点树。
+支持 Android 7.0+（`minSdk 24`）。SkipFlow 本体不截图、不申请截图权限，判定只读无障碍节点树。
 
 1. 装好后打开 App，首页会提示「已暂停」。
-2. 点状态卡 → 或 设置 → 无障碍 → 「续看」，打开无障碍服务。
+2. 点状态卡 → 或 设置 → 无障碍 → 「SkipFlow」，打开无障碍服务。
 3. 返回首页，状态卡显示「正在续播」即生效。
 4. 设置里打开「后台运行」（忽略电池优化）与通知，否则部分系统会冻结服务、收不到界面事件。
 
@@ -89,7 +89,7 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 | 项 | 说明 |
 |---|---|
-| 主源 | jsDelivr 镜像 `cdn.jsdelivr.net/gh/20f11c/xukan@main/rules/<包名>.json`（红果、抖音各一份） |
+| 主源 | jsDelivr 镜像 `cdn.jsdelivr.net/gh/20f11c/skipflow@main/rules/<包名>.json`（红果、抖音各一份） |
 | 备源 | GitHub raw（国内多数网络不可达，仅作兜底） |
 | 第三方源 | 任意 `https://` 开头的 JSON，无需签名 |
 | 失败处理 | 沿用上次缓存 → 回退内置规则，界面显示失败原因并可就地重试 |
@@ -98,7 +98,7 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 ## 无障碍数据采集器
 
-写规则的前提是知道「广告那一屏无障碍到底读到什么」。`capture/` 是一个独立 App（包名 `com.xukan.capture`），只做采集，不参与续看的自动化：
+写规则的前提是知道「广告那一屏无障碍到底读到什么」。`capture/` 是一个独立 App（包名 `com.skipflow.capture`），只做采集，不参与 SkipFlow 的自动化：
 
 1. 打开采集器，开启无障碍服务，打开「标记悬浮条」（需要「显示在其他应用上层」授权）。
 2. 打开目标应用正常刷，看到广告就点悬浮条上的「标记广告」。
@@ -176,7 +176,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```bash
 adb logcat -s SDA11y:V DramaDetector:V SDRuleEngine:V
 # 采集器（独立 App）单独看：
-adb logcat --pid=$(adb shell pidof com.xukan.capture)
+adb logcat --pid=$(adb shell pidof com.skipflow.capture)
 ```
 
 - **版本号**：改版本号编辑 `app/build.gradle.kts` 顶部的版本常量，版本显示在 设置 → 版本。发布说明见 [CHANGELOG.md](CHANGELOG.md)。

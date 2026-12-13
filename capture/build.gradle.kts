@@ -13,16 +13,16 @@ plugins {
  * 而且它的输出量比续看的日志大得多，混在一起不好管理。
  */
 android {
-    namespace = "com.xukan.capture"
+    namespace = "com.skipflow.capture"
     compileSdk = 36
     buildToolsVersion = "36.1.0"
 
     defaultConfig {
-        applicationId = "com.xukan.capture"
+        applicationId = "com.skipflow.capture"
         minSdk = 24
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.3.6"
+        versionCode = 1
+        versionName = "1.0.0"
     }
 
     signingConfigs {
