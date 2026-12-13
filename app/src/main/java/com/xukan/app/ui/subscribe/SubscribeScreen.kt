@@ -107,9 +107,9 @@ fun SubscribeScreen(
             Spacer(Modifier.height(AppSpace.m))
             Card {
                 EmptyState(
-                    title = "恢复官方源就能开始",
-                    message = "规则源是一段 JSON 地址，说明「看到什么文案就做什么动作」。官方源已内置，随时可以恢复。",
-                    actionLabel = "恢复官方源",
+                    title = "恢复内置规则就能开始",
+                    message = "规则源是一段 JSON 地址，说明「看到什么文案就做什么动作」。红果与抖音两条官方规则已内置，随时可以恢复。",
+                    actionLabel = "恢复内置规则",
                     onAction = onRestoreOfficial,
                 )
             }

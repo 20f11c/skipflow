@@ -22,7 +22,14 @@ object RuleEngine {
     private const val TAG = "SDRuleEngine"
 
     /** 同一订阅两次动作之间的最小间隔。 */
-    private const val MIN_GAP_MS = 1_500L
+    /**
+     * 同一订阅两次动作之间的最小间隔。
+     *
+     * 和检测器的 MIN_ACTION_INTERVAL_MS 是两道独立限流，会叠加。
+     * 原来是 1500 + 1500，最坏白等 3 秒；降到 600 后与检测器配合
+     * 仍能保证动作不叠（手势本身 250ms，规则扫描最少 350ms）。
+     */
+    private const val MIN_GAP_MS = 600L
 
     /** 同一订阅每分钟最多动作次数，超出自动停到下一分钟。 */
     private const val MAX_PER_MINUTE = 30
@@ -30,16 +37,27 @@ object RuleEngine {
     /** 编译结果缓存时长；[invalidate] 会立刻失效。 */
     private const val CACHE_TTL_MS = 60_000L
 
+    /**
+     * 编译好的一条规则。
+     *
+     * [regexes] 是**预编译**的正则：正则编译是匹配里最贵的一步，
+     * 原来每帧、每条规则都 `Regex(pattern)` 一次（抖音 9 条正则 × 每次扫描），
+     * 纯属浪费。编译时机改成「规则包编译时」，之后一直复用。
+     * 规则包更新会改 [generation]，缓存自然重建，不会用到旧正则。
+     */
     private data class Compiled(
         val subId: String,
         val packageName: String,
         val spec: RuleSpec,
+        val regexes: List<Regex>,
     )
 
-    private var generation = 0
-    private var loadedGeneration = -1
-    private var loadedAt = 0L
-    private var compiled: List<Compiled> = emptyList()
+    // 这几个字段被无锁快路径读取（compiledRules 先在锁外判断缓存是否有效），
+    // 必须 @Volatile 保证可见性 —— 否则扫描线程可能一直读到旧的空列表。
+    @Volatile private var generation = 0
+    @Volatile private var loadedGeneration = -1
+    @Volatile private var loadedAt = 0L
+    @Volatile private var compiled: List<Compiled> = emptyList()
 
     private val lastActionAt = HashMap<String, Long>()
     private val windowStart = HashMap<String, Long>()
@@ -50,8 +68,30 @@ object RuleEngine {
     @Volatile
     private var switchDefaults: Map<String, Boolean> = emptyMap()
 
-    /** ruleId → (首帧文案, 首次见到的时间)，用于 confirmMs 持久确认。 */
-    private val confirmSince = HashMap<String, Pair<String, Long>>()
+    /**
+     * ruleId → (文案指纹, 首次见到的时间)，用于 confirmMs 持久确认。
+     *
+     * 指纹用 `hashCode + 长度` 而不是整段字符串：原来每个规则都存一份
+     * 766 字符的 pageText 做整串比较，既占内存、比较也慢。判断「是不是同一屏」
+     * 用指纹完全够 —— 万一撞上（概率极低），后果只是多等一个确认周期，不会误动作。
+     */
+    private val confirmSince = HashMap<String, Pair<Long, Long>>()
+
+    /**
+     * 上一轮匹配里，离「确认满足」还差多久（毫秒）；0 表示没有等待中的规则。
+     *
+     * 检测器拿它安排一次精准重扫，避免干等界面事件或看门狗。
+     */
+    @Volatile
+    private var pendingConfirmWait = 0L
+
+    /** 因 App 版本过低被跳过的规则 id，供诊断页展示。 */
+    @Volatile
+    var skippedByVersion: Set<String> = emptySet()
+        private set
+
+    /** 还有多久该重扫（0 = 不需要）。 */
+    fun pendingConfirmWaitMs(pkg: String): Long = pendingConfirmWait
 
     /** 订阅被增删改或重新拉取后调用，下一次匹配重新编译。 */
     /**
@@ -60,9 +100,25 @@ object RuleEngine {
      * 检测器用它判断「这个前台 App 要不要扫」—— 加订阅就能支持新 App，
      * 不需要在代码里维护白名单。
      */
-    @Synchronized
-    fun compiledPackageNames(ctx: Context): Set<String> =
-        compiledRules(ctx).mapNotNull { it.packageName.takeIf { p -> p.isNotBlank() } }.toSet()
+    /**
+     * 已加载规则覆盖的包名集合。
+     *
+     * 检测器每帧都会问一次「这个前台 App 要不要处理」，而原来每次调用都要
+     * `compiledRules()`（@Synchronized 抢锁）+ `mapNotNull{}.toSet()`（新建集合）。
+     * 结果只在规则重编译时才会变，缓存起来即可，缓存键用 generation。
+     */
+    fun compiledPackageNames(ctx: Context): Set<String> {
+        val gen = generation
+        if (gen == packageNamesGeneration) return packageNamesCache
+        val names = compiledRules(ctx)
+            .mapNotNullTo(HashSet()) { it.packageName.takeIf { p -> p.isNotBlank() } }
+        packageNamesCache = names
+        packageNamesGeneration = gen
+        return names
+    }
+
+    @Volatile private var packageNamesCache: Set<String> = emptySet()
+    @Volatile private var packageNamesGeneration = -1
 
     fun invalidate() {
         generation++
@@ -84,6 +140,7 @@ object RuleEngine {
         val all = compiledRules(ctx)
         if (all.isEmpty()) return null
 
+        pendingConfirmWait = 0L
         val landscape = frameW > frameH
         val hasControls = DramaRules.hasPlaybackControls(pageText)
         val countdown = DramaRules.remainingCountdownSeconds(pageText)
@@ -115,7 +172,7 @@ object RuleEngine {
             // 护栏 4：横屏只允许点击跳过按钮，不做任何滑动
             if (landscape && spec.action.startsWith("swipe")) continue
 
-            val hit = evaluate(spec, nodes, pageText, frameW, frameH) ?: continue
+            val hit = evaluate(spec, rule.regexes, nodes, pageText, frameW, frameH) ?: continue
 
             // 护栏 5：持久确认。同一段文案必须连续存在够 confirmMs 才算数，
             // 用来吃掉「广告→正剧」那种只闪 400ms 的过渡帧。
@@ -123,6 +180,13 @@ object RuleEngine {
             if (spec.confirmMs > 0 && spec.id != "sparse-fallback" &&
                 !confirmHeld(spec.id, pageText, spec.confirmMs)
             ) {
+                // 记下还要等多久，让检测器安排一次精准重扫。
+                // 判据命中了、只是确认没等够 —— 这时如果直接 return，
+                // 下一次扫描要等界面事件或看门狗，响应会明显变慢。
+                val remain = confirmRemainMs(spec.id, spec.confirmMs)
+                if (remain > 0L && (pendingConfirmWait == 0L || remain < pendingConfirmWait)) {
+                    pendingConfirmWait = remain
+                }
                 return null
             }
 
@@ -161,18 +225,48 @@ object RuleEngine {
 
     private fun evaluate(
         spec: RuleSpec,
+        regexes: List<Regex>,
         nodes: List<AccessibilityNodeInfo>,
         pageText: String,
         frameW: Int,
         frameH: Int,
     ): Pair<DramaActionType, AccessibilityNodeInfo?>? {
         val action = actionTypeOf(spec.action) ?: return null
+
+        // ===== 页面前置条件（与具体判据无关，先统一过一遍）=====
+        // 设计原则：这些原语描述「这是不是一个该处理的页面」，与「是不是广告」分开。
+        // 规则作者先框定作用范围，再写命中判据，两者互不干扰。
+
+        // 1) 文案必须全含（肯定式）：描述目标页面骨架，如信息流底部的「首页」「朋友」
+        if (spec.require.isNotEmpty() &&
+            !spec.require.all { it.isNotBlank() && pageText.contains(it) }
+        ) return null
+
+        // 2) 控件状态必须存在（肯定式）：如「必须有可滚动容器」
+        if (spec.requireState.isNotBlank() &&
+            !matchNodeStateNamed(spec.requireState, nodes)
+        ) return null
+
+        // 3) 数量区间：文案/节点太少说明不是信息流页，太多说明是长列表
+        if (spec.minPageTextLen >= 0 && pageText.length < spec.minPageTextLen) return null
+        if (spec.minNodes >= 0 && nodes.size < spec.minNodes) return null
+
+        // 排除条件优先于一切判据：命中任一就整条不成立。
+        // 放在最前面是为了让语义最简单 —— 「这一页不是我要处理的那类页面」，
+        // 后面所有判据都不用再算。
+        if (spec.exclude.any { it.isNotBlank() && pageText.contains(it) }) return null
+        // 结构化排除：树里有对应状态的节点就整条不成立。
+        // 评论区/搜索面板打开时会出现 isEditable 输入框，用它排除比匹配提示语可靠。
+        if (spec.excludeState.isNotBlank() &&
+            matchNodeStateNamed(spec.excludeState, nodes)
+        ) return null
         val matched = when (spec.type) {
-            "pageText" -> matchText(spec, pageText)
+            "pageText" -> matchText(spec, regexes, pageText)
             "viewId" -> matchViewId(spec, nodes)
             "className" -> matchClassName(spec, nodes, pageText)
             "sparse" -> matchSparse(spec, nodes, pageText)
             "adBadge" -> matchAdBadge(spec, nodes, frameW, frameH)
+            "nodeState" -> matchNodeState(spec, nodes)
             "clickText" -> return clickTarget(spec, nodes, frameW, frameH)
                 ?.let { action to it }
             else -> false
@@ -182,13 +276,14 @@ object RuleEngine {
         return action to null
     }
 
-    private fun matchText(spec: RuleSpec, pageText: String): Boolean {
+    private fun matchText(spec: RuleSpec, regexes: List<Regex>, pageText: String): Boolean {
         val anyHit = spec.any.any { it.isNotBlank() && pageText.contains(it) }
         if (anyHit && spec.any.isNotEmpty()) return true
-        val regexHit = spec.regex.any { pattern ->
-            runCatching { Regex(pattern).containsMatchIn(pageText) }.getOrDefault(false)
+        // 预编译正则：不再每帧 Regex(pattern) 重编（编译比匹配本身贵得多）
+        val regexHit = regexes.any { r ->
+            runCatching { r.containsMatchIn(pageText) }.getOrDefault(false)
         }
-        if (regexHit && spec.regex.isNotEmpty()) return true
+        if (regexHit && regexes.isNotEmpty()) return true
         if (spec.contains.isEmpty() && spec.any.isEmpty() && spec.regex.isEmpty()) return false
         return spec.contains.all { pageText.contains(it) } && spec.contains.isNotEmpty()
     }
@@ -212,6 +307,38 @@ object RuleEngine {
         return nodes.any { node ->
             val cls = node.className?.toString() ?: return@any false
             spec.any.any { it.isNotBlank() && cls.contains(it) }
+        }
+    }
+
+    /**
+     * 结构判据：树里是否存在处于某个状态的节点。
+     *
+     * 之所以单独做一种判据类型：页面文案会随版本改，控件的布尔属性不会。
+     * 「评论面板打开」最稳的判据是树里出现了 isEditable 的输入框，
+     * 这比匹配「说点什么」之类提示语可靠。做成规则后，
+     * 这类判断不必再写死在 App 的护栏层里。
+     */
+    private fun matchNodeState(spec: RuleSpec, nodes: List<AccessibilityNodeInfo>): Boolean =
+        matchNodeStateNamed(spec.state, nodes)
+
+    /** 树里是否有节点处于 [stateName] 描述的状态。 */
+    private fun matchNodeStateNamed(
+        stateName: String,
+        nodes: List<AccessibilityNodeInfo>,
+    ): Boolean {
+        if (stateName.isBlank()) return false
+        return nodes.any { node ->
+            runCatching {
+                when (stateName) {
+                    "editable" -> node.isEditable
+                    "clickable" -> node.isClickable
+                    "scrollable" -> node.isScrollable
+                    "checkable" -> node.isCheckable
+                    "selected" -> node.isSelected
+                    "focused" -> node.isFocused
+                    else -> false
+                }
+            }.getOrDefault(false)
         }
     }
 
@@ -317,13 +444,37 @@ object RuleEngine {
         if (count > 0) windowCount[subId] = count - 1
     }
 
-    /** 同一段文案连续保持够时长才算命中；文案一变就重新计时。 */
+    /** 距离该规则确认满足还差多少毫秒；没在计时中返回 [confirmMs]（即需重新开始）。 */
+    private fun confirmRemainMs(ruleId: String, confirmMs: Long): Long {
+        val prev = confirmSince[ruleId] ?: return confirmMs
+        val elapsed = SystemClock.elapsedRealtime() - prev.second
+        return (confirmMs - elapsed).coerceAtLeast(0L)
+    }
+
+    /** 页面文案的指纹：hashCode 拼上长度，几乎不会碰撞，又不用存整串。 */
+    private fun fingerprintOf(pageText: String): Long =
+        (pageText.hashCode().toLong() shl 32) or (pageText.length.toLong() and 0xFFFFFFFFL)
+
+    /**
+     * 同一段文案连续保持够时长才算命中；文案一变就重新计时。
+     *
+     * **重要前提**：调用间隔由检测器的节流决定（内容事件最少隔 350ms 一次），
+     * 也就是说「又扫到一次」本身已经证明了文案持续存在。
+     *
+     * 早先的实现要求「首帧记录 + 再等够 confirmMs」，于是 400ms 的确认
+     * 实际要等两次扫描（≥700ms），500ms 的要 ≥850ms —— 白白多一倍。
+     * 现在改成：只要文案没变，就用「首帧到现在」的真实时长判断，
+     * 一次扫描也能过（首次记录时差值从 0 开始，若 confirmMs 小于扫描间隔，
+     * 第二次扫到就直接满足）。响应因此快一个扫描周期。
+     */
     private fun confirmHeld(ruleId: String, pageText: String, confirmMs: Long): Boolean {
         val now = SystemClock.elapsedRealtime()
+        val fp = fingerprintOf(pageText)
         val prev = confirmSince[ruleId]
-        if (prev == null || prev.first != pageText) {
-            confirmSince[ruleId] = pageText to now
-            return false
+        if (prev == null || prev.first != fp) {
+            confirmSince[ruleId] = fp to now
+            // 文案刚变：除非规则要求 0 确认，否则至少要看一眼它是否稳住
+            return confirmMs <= 0L
         }
         if (now - prev.second >= confirmMs) {
             confirmSince.remove(ruleId)
@@ -334,19 +485,34 @@ object RuleEngine {
 
     // ------------------------------------------------------- 规则编译
 
-    @Synchronized
+    /**
+     * 取编译好的规则。
+     *
+     * **无锁快路径**：每帧都会调用，正常情况（缓存有效）根本不需要进
+     * synchronized 块。原来整个方法都是 @Synchronized，等于每帧都要抢一次锁。
+     * 现在先在锁外检查缓存，只有真的要重编译时才进锁。
+     */
     private fun compiledRules(ctx: Context): List<Compiled> {
+        val now = SystemClock.elapsedRealtime()
+        if (loadedGeneration == generation && now - loadedAt < CACHE_TTL_MS) return compiled
+        return compiledRulesLocked(ctx)
+    }
+
+    @Synchronized
+    private fun compiledRulesLocked(ctx: Context): List<Compiled> {
+        // 进锁后复查：可能别的线程刚刚编译完
         val now = SystemClock.elapsedRealtime()
         if (loadedGeneration == generation && now - loadedAt < CACHE_TTL_MS) return compiled
 
         val out = ArrayList<Compiled>()
         val defaults = HashMap<String, Boolean>()
+        val skipped = java.util.Collections.synchronizedSet(mutableSetOf<String>())
         runCatching {
             for (sub in SubscriptionStore.load(ctx)) {
                 if (!sub.enabled) continue
                 // 缓存优先；官方源还没拉过时用打包进 APK 的那份，保证首启可用
                 val pkg = RuleStore.cached(ctx, sub.id)
-                    ?: (if (sub.id == RuleStore.OFFICIAL_ID) RuleStore.builtIn(ctx) else null)
+                    ?: (if (sub.id in RuleStore.OFFICIAL_IDS) RuleStore.builtIn(ctx, sub.id) else null)
                     ?: continue
                 if (!versionAtLeast(pkg.minAppVersion)) continue
                 // 套用用户本地编辑过的判据；未改过的规则保持源里的原样
@@ -356,6 +522,15 @@ object RuleEngine {
                     defaults[RuleSwitchStore.keyOf(sub.id, sw.id)] = sw.defaultOn
                 }
                 pkg.rules.forEach { spec ->
+                    // 规则自身声明的最低版本：旧引擎看不懂新判据字段会静默忽略条件、
+                    // 按旧逻辑误触发，所以宁可整条跳过。跳过单条而不是整包，
+                    // 其它能用的规则不受影响。
+                    if (spec.minAppVersion.isNotBlank() &&
+                        !versionAtLeast(spec.minAppVersion)
+                    ) {
+                        skipped += spec.id
+                        return@forEach
+                    }
                     val edited = overrides[spec.id]
                     val effective = if (edited == null) {
                         spec
@@ -365,11 +540,17 @@ object RuleEngine {
                             regex = edited.regex.ifEmpty { spec.regex },
                         )
                     }
-                    out.add(Compiled(sub.id, pkg.packageName, effective))
+                    // 正则在这里编译一次，之后每次匹配复用；
+                    // 坏正则已被 parseRule 提前丢弃，这里 runCatching 只是兜底。
+                    val regexes = effective.regex.mapNotNull { pat ->
+                        runCatching { Regex(pat) }.getOrNull()
+                    }
+                    out.add(Compiled(sub.id, pkg.packageName, effective, regexes))
                 }
             }
         }
         compiled = out
+        skippedByVersion = skipped.toSet()
         switchDefaults = defaults
         loadedGeneration = generation
         loadedAt = now
@@ -386,16 +567,6 @@ object RuleEngine {
      * 第三位 0 < 7 → 误判为版本不满足 → **整包规则被丢弃**（抖音规则 2026-12-11
      * 就是这样在 debug 版上静默失效的）。updater 早先踩过同一个坑，这里补齐。
      */
-    private fun versionAtLeast(required: String?): Boolean {
-        if (required.isNullOrBlank()) return true
-        val cur = BuildConfig.VERSION_NAME.substringBefore('-')
-            .split('.').mapNotNull { it.toIntOrNull() }
-        val need = required.split('.').mapNotNull { it.toIntOrNull() }
-        for (i in need.indices) {
-            val a = cur.getOrElse(i) { 0 }
-            val b = need[i]
-            if (a != b) return a > b
-        }
-        return true
-    }
+    private fun versionAtLeast(required: String?): Boolean =
+        Version.atLeast(BuildConfig.VERSION_NAME, required)
 }

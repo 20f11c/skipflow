@@ -163,7 +163,17 @@ object DevLog {
         val list = if (dbRows > 0) query(limit = EXPORT_LIMIT) else snapshot()
         return buildString {
             appendLine("续看 开发者日志")
-            appendLine("版本: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("版本: ${
+                runCatching {
+                    val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+                    val code = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                        pi.longVersionCode
+                    } else {
+                        @Suppress("DEPRECATION") pi.versionCode.toLong()
+                    }
+                    "${pi.versionName} ($code)"
+                }.getOrDefault("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            }")
             appendLine(
                 "设备: ${Build.MANUFACTURER} ${Build.MODEL} / " +
                     "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",

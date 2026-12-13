@@ -24,7 +24,7 @@ object SubscriptionStore {
 
     /** 读取订阅列表。存储损坏时退回「只有官方源」，用户至少还有一份可用的规则。 */
     fun load(ctx: Context): List<RuleSubscription> = runCatching {
-        val raw = prefs(ctx).getString(KEY_SUBS, null) ?: return@runCatching listOf(defaults())
+        val raw = prefs(ctx).getString(KEY_SUBS, null) ?: return@runCatching defaults()
         val arr = JSONArray(raw)
         val list = ArrayList<RuleSubscription>(arr.length())
         for (i in 0 until arr.length()) {
@@ -44,13 +44,13 @@ object SubscriptionStore {
         }
         // 数组里有东西但一条都解不出来 = 数据被写坏了，同样退回默认值。
         if (migrated.isEmpty() && arr.length() > 0) {
-            listOf(defaults())
+            defaults()
         } else {
             // 迁移结果立刻落盘，否则每次启动都要重新迁一遍、且旧地址一直留在存储里。
             if (migrated != list) save(ctx, migrated)
             migrated
         }
-    }.getOrElse { listOf(defaults()) }
+    }.getOrElse { defaults() }
 
     fun save(ctx: Context, list: List<RuleSubscription>) {
         val arr = JSONArray()
@@ -60,13 +60,22 @@ object SubscriptionStore {
         }
     }
 
-    /** 官方源。id 用包名，与规则文件名一致；UI 靠它认「这条是内置的」。 */
-    fun defaults(): RuleSubscription = RuleSubscription(
-        id = RuleStore.OFFICIAL_ID,
-        url = RuleStore.OFFICIAL_URL_PRIMARY,
-        name = "红果免费短剧",
-        enabled = true,
-        autoUpdate = true,
+    /** 两条官方源。id 用包名，与规则文件名一致；UI 靠 [RuleStore.OFFICIAL_IDS] 认「这条是内置的」。 */
+    fun defaults(): List<RuleSubscription> = listOf(
+        RuleSubscription(
+            id = RuleStore.OFFICIAL_ID,
+            url = RuleStore.OFFICIAL_URL_PRIMARY,
+            name = "红果免费短剧",
+            enabled = true,
+            autoUpdate = true,
+        ),
+        RuleSubscription(
+            id = RuleStore.OFFICIAL_ID_DOUYIN,
+            url = RuleStore.DOUYIN_URL_PRIMARY,
+            name = "抖音",
+            enabled = true,
+            autoUpdate = true,
+        ),
     )
 
     /**
@@ -77,11 +86,22 @@ object SubscriptionStore {
      */
     fun ensureSeeded(ctx: Context): List<RuleSubscription> {
         val p = prefs(ctx)
-        if (p.getBoolean(KEY_SEEDED, false)) return load(ctx)
-        val seeded = listOf(defaults())
-        save(ctx, seeded)
-        runCatching { p.edit().putBoolean(KEY_SEEDED, true).apply() }
-        return seeded
+        val seededBefore = p.getBoolean(KEY_SEEDED, false)
+        val existing = if (seededBefore) load(ctx) else emptyList()
+        // 老用户（seeded 已为 true）订阅里只有红果，补种抖音官方源。
+        // 用 id 去重，且只在没有这条时加 —— 用户主动删掉的第三方源不会被塞回来，
+        // 但官方源是产品内置能力，升级后应该恢复。
+        val haveIds = existing.map { it.id }.toSet()
+        val missing = defaults().filterNot { it.id in haveIds }
+        val result = if (missing.isEmpty()) {
+            existing
+        } else {
+            val next = existing + missing
+            save(ctx, next)
+            next
+        }
+        if (!seededBefore) runCatching { p.edit().putBoolean(KEY_SEEDED, true).apply() }
+        return result
     }
 
     /** 按 id 覆盖或追加，保持原有顺序（顺序就是规则优先级）。 */

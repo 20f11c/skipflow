@@ -50,13 +50,71 @@ data class RuleSpec(
     val regex: List<String> = emptyList(),
     /** 类名子串判据。 */
     val contains: List<String> = emptyList(),
+    /**
+     * 排除条件：整页文案里**任一**出现，这条规则就不命中。
+     *
+     * 为什么需要它：规则原先只有「命中」判据，没有「反向」判据，
+     * 于是「同一个词在 A 页面是广告特征、在 B 页面是正常 UI」这种情况
+     * 没法用规则表达，只能去改 App 代码 —— 改一次代码要重发整个 App，
+     * 而规则包本来就是热更新的。
+     *
+     * 典型用例（抖音）：
+     * - 「直播中」在信息流直播卡上是广告特征，但在商品页/店铺页是直播间入口；
+     * - 「已售5万+」在带货卡上是成交凭证，但在商品详情页是商品销量。
+     * 有了 exclude，这些区分可以完全写在规则包里。
+     */
+    val exclude: List<String> = emptyList(),
+    /**
+     * 正向前置条件（文案版）：**整页文案必须全部包含这些子串**，否则整条不命中。
+     *
+     * 与 [exclude] 的区别是思路相反：
+     * - `exclude` 是「出现这些就排除」，属于**否定式**，需要穷举所有不该处理的页面；
+     * - `require` 是「必须先是这种页面」，属于**肯定式**，只需描述目标页面的骨架。
+     *
+     * 为什么需要 require：信息流之外还有很多页面类型（商品详情、店铺主页、
+     * 商品列表、搜索结果…），用 exclude 一个个排除会一直漏。
+     * 反过来先确认「这是信息流视频页」（有底部导航「首页」「朋友」），
+     * 不满足就完全不动，能一次性覆盖所有非视频页。
+     */
+    val require: List<String> = emptyList(),
+    /**
+     * 排除条件（结构版）：树里存在处于该状态的节点时，整条不命中。
+     *
+     * 与 [exclude] 是同一语义的两个维度 —— 一个按文案排除，一个按控件状态排除。
+     * 典型用例：评论区浮层打开时，底下视频的节点仍在树里，文案判据照样命中，
+     * 但这时用户在看评论，不该动作。判定「浮层打开了」最稳的方式就是
+     * `excludeState = "editable"`（有输入框 = 评论/搜索面板展开）。
+     */
+    val excludeState: String = "",
+    /** 正向前置条件（结构版）：树里**必须存在**处于该状态的节点，否则整条不命中。 */
+    val requireState: String = "",
     /** 整页文案长度上限，用来把「正剧播放器」和「几乎没有文案的广告页」区分开。 */
     val maxPageTextLen: Int = -1,
+    /** 整页文案长度下限：文案太短说明不是信息流页（信息流必然有大段描述）。 */
+    val minPageTextLen: Int = -1,
     /** 节点数上限，稀疏树兜底用。 */
     val maxNodes: Int = -1,
+    /** 节点数下限：信息流视频页节点数不会太少（实测中位 150）。 */
+    val minNodes: Int = -1,
     /** 命中节点相对屏幕的尺寸上限，用来排除整页创意容器。 */
     val maxWidthRatio: Float = -1f,
     val maxHeightRatio: Float = -1f,
+    /**
+     * `nodeState` 判据要匹配的节点状态名。
+     *
+     * 可选值对应 AccessibilityNodeInfo 上的布尔属性：
+     * - `editable`   输入框（评论面板、搜索框打开时的典型标志）
+     * - `clickable`  可点击
+     * - `scrollable` 可滚动
+     * - `checkable`  可选中的控件（复选框/开关）
+     * - `selected`   已选中
+     * - `focused`    已聚焦
+     *
+     * 这些是**结构判据**而不是文案判据：控件的属性不会随 App 改文案而失效，
+     * 比猜「说点什么」这类提示语可靠得多。放进规则后，
+     * 「评论区打开时不介入」这种事就不必写死在 App 里。
+     */
+    val state: String = "",
     /** any | topRight | topLeft */
     val region: String = "any",
     /** true = 不受动作冷却限制（片尾续播用）。 */
@@ -81,6 +139,17 @@ data class RuleSpec(
      * 由用户决定要不要划走。
      */
     val switch: String = "",
+    /**
+     * 这条规则自身要求的最低 App 版本；不填表示跟随规则包的 minAppVersion。
+     *
+     * 为什么需要它：规则包级的 minAppVersion 是「整包丢弃」，
+     * 一旦新规则用了旧引擎不认识的新判据字段，旧版会连**其它能用的规则**一起丢掉。
+     * 而什么都不做又会让旧引擎静默忽略新字段、按旧逻辑误触发。
+     *
+     * 折中方案：包级 minAppVersion 保持宽松（让整包能加载），
+     * 用到新能力的规则自己标一条 minRuleVersion，旧引擎精确跳过这几条。
+     */
+    val minAppVersion: String = "",
     val note: String = "",
 )
 
@@ -117,4 +186,6 @@ data class RulePackage(
     val warnings: List<String> = emptyList(),
     /** 本地缓存写入时间；从磁盘读出来时由 `<subId>.meta` 补齐。 */
     val fetchedAt: Long = 0L,
+    /** 规则包声明的项目地址（homepage），设置页「已适配应用」每行点进去用。 */
+    val homepage: String? = null,
 )

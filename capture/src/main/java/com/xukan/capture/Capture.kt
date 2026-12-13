@@ -21,6 +21,15 @@ object Capture {
     /** 一次快照的结果：id 用来和标注文件关联，nodes 是抓到多少节点。 */
     data class Snapshot(val id: String, val nodes: Int)
 
+    /**
+     * 单次快照的节点上限。
+     *
+     * 实测抖音信息流一屏 100–170 个有效节点，1600 已经是很宽松的上限；
+     * 设上限是为了防止个别页面（长列表、超大 WebView）把遍历拖到几秒以上，
+     * 那正是 ANR 的来源。到顶就收手，采到的数据照样能用于找特征。
+     */
+    private const val MAX_NODES = 1600
+
     /** 同一毫秒内多次抓取时用来区分 id。 */
     private var seq = 0
 
@@ -58,15 +67,44 @@ object Capture {
         }
     }
 
-    private fun walk(node: AccessibilityNodeInfo, depth: Int, out: MutableList<JSONObject>) {
-        nodeToJson(node, depth)?.let { out.add(it) }
-        for (i in 0 until node.childCount) {
-            val child = try { node.getChild(i) } catch (_: Throwable) { null } ?: continue
+    /**
+     * 迭代遍历节点树（不用递归）。
+     *
+     * 为什么改成迭代：抖音的树深度能到 30+ 层、节点 160+，递归版本在
+     * 更复杂的页面上有栈溢出风险；而且迭代能随时看 [MAX_NODES] 提前收手。
+     *
+     * 还加了 [MAX_NODES] 上限：采集是为了分析，超过这个量级再多也只是
+     * 让文件更大、遍历更久，对找特征没有帮助。
+     */
+    private fun walk(root: AccessibilityNodeInfo, out: MutableList<JSONObject>) {
+        // 栈里放 (节点, 深度)；节点句柄由本函数负责回收
+        val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        stack.addLast(root to 0)
+        while (stack.isNotEmpty()) {
+            if (out.size >= MAX_NODES) break
+            val (node, depth) = stack.removeLast()
             try {
-                walk(child, depth + 1, out)
+                nodeToJson(node, depth)?.let { out.add(it) }
+                if (out.size >= MAX_NODES) break
+                // 逆序压栈，弹出时保持文档顺序
+                for (i in node.childCount - 1 downTo 0) {
+                    val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                    stack.addLast(child to depth + 1)
+                }
             } finally {
+                // root 由调用方回收；其余节点在这里回收
+                if (node !== root) {
+                    @Suppress("DEPRECATION")
+                    runCatching { node.recycle() }
+                }
+            }
+        }
+        // 提前收手时栈里可能还有没处理的节点，一并回收
+        while (stack.isNotEmpty()) {
+            val (node, _) = stack.removeLast()
+            if (node !== root) {
                 @Suppress("DEPRECATION")
-                runCatching { child.recycle() }
+                runCatching { node.recycle() }
             }
         }
     }
@@ -86,7 +124,8 @@ object Capture {
     ): Snapshot? {
         val nodes = ArrayList<JSONObject>(256)
         for (root in roots) {
-            walk(root, 0, nodes)
+            if (nodes.size >= MAX_NODES) break
+            walk(root, nodes)
         }
         if (nodes.isEmpty()) return null
 
@@ -130,6 +169,28 @@ object Capture {
         }
         Jsonl.append(ctx, nodesFile(), obj.toString() + "\n")
         return Snapshot(id, 0)
+    }
+
+    /**
+     * 当天数据超过这个大小就停止自动采集。
+     *
+     * 实测 18 分钟产生 15MB，重度使用一天能到几个 GB —— 会直接撑爆手机存储，
+     * 而且用户往往意识不到。到上限后只停「自动采集」，手动标记仍然可用
+     * （那是用户主动的一次操作，不应该被限额挡掉）。
+     */
+    private const val DAILY_LIMIT_BYTES = 80L * 1024 * 1024
+
+    /** 上限检查的缓存（查询 MediaStore 有开销，不必每次采集都查）。 */
+    @Volatile private var limitCheckedAt = 0L
+    @Volatile private var limitExceeded = false
+
+    /** 当天文件是否已超过上限；每 60 秒才真正查一次。 */
+    fun overDailyLimit(ctx: Context): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - limitCheckedAt < 60_000L) return limitExceeded
+        limitCheckedAt = now
+        limitExceeded = Jsonl.sizeOf(ctx, nodesFile()) > DAILY_LIMIT_BYTES
+        return limitExceeded
     }
 
     /** 当天快照数（行数）与字节数。 */

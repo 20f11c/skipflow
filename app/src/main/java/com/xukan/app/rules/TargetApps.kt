@@ -72,7 +72,7 @@ object TargetApps {
      */
     private fun packageOf(ctx: Context, sub: RuleSubscription): String? {
         val fromPackage = RuleStore.cached(ctx, sub.id)?.packageName
-            ?: if (sub.id == RuleStore.OFFICIAL_ID) RuleStore.builtIn(ctx)?.packageName else null
+            ?: if (sub.id in RuleStore.OFFICIAL_IDS) RuleStore.builtIn(ctx, sub.id)?.packageName else null
         if (!fromPackage.isNullOrBlank()) return fromPackage
         return sub.id.takeIf { it.contains('.') && !it.startsWith("http") }
     }

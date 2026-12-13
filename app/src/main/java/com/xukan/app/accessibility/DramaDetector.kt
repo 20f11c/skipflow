@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.xukan.app.rules.RuleEngine
 import com.xukan.app.rules.StatsStore
 import com.xukan.app.AppSettings
+import com.xukan.app.BuildConfig
 import com.xukan.app.DevLog
 import java.util.concurrent.Executors
 
@@ -63,7 +64,28 @@ class DramaDetector(private val service: AccessibilityService) {
         private const val MIN_SCAN_INTERVAL_MS = 350L
         
         /** 两次动作之间的最小间隔 */
-        private const val MIN_ACTION_INTERVAL_MS = 1_500L
+        /**
+         * 两次动作之间的最小间隔。
+         *
+         * 原来是 1500ms，实测偏长：抖音刷到广告时，如果上一个动作刚过，
+         * 就要再干等最多 1.5 秒。降到 800ms —— 仍远大于手势本身耗时 250ms，
+         * 不会出现动作叠动作；配合规则侧 350ms 扫描间隔，节奏是够的。
+         */
+        private const val MIN_ACTION_INTERVAL_MS = 800L
+
+        /** 诊断日志的最小间隔，避免高频扫描刷屏。 */
+        private const val REPORT_LOG_GAP_MS = 400L
+
+        /**
+         * 单次扫描最多收集多少个节点。
+         *
+         * 实测算到 158 个（抖音信息流）。但这不是遍历数 —— 遍历会经过大量
+         * 无文本的布局节点。极端页面（店铺商品列表、超大 WebView）可能有上千个，
+         * 每多一个就是一次跨进程 IPC，单帧耗时能涨到几十毫秒。
+         * 2000 是很宽松的上限：正常页面根本到不了，
+         * 只有异常页面会被截断，而那种页面前置条件本来也会把它排除掉。
+         */
+        private const val MAX_SCAN_NODES = 2_000
         /** 穿山甲广告冷却时间 */
         private const val PANGLE_AD_COOLDOWN_MS = 6_000L
         
@@ -103,6 +125,29 @@ class DramaDetector(private val service: AccessibilityService) {
         private const val ORANGE_HITS_REQUIRED = 2
         private const val LANDSCAPE_POLL_MS = 1_500L
         private const val LANDSCAPE_POLL_MAX = 40
+
+        /**
+         * 我们自己发手势后，多久内的滚动事件算「自己造成的」。
+         *
+         * 用来区分「用户手动滑」和「我上滑导致的滚动」：
+         * dispatchGesture 之后应用往往立刻抛 TYPE_VIEW_SCROLLED，
+         * 这个窗口必须盖住它，否则会把自己的动作误判成用户操作。
+         */
+        private const val SELF_GESTURE_GRACE_MS = 1_200L
+
+        /**
+         * 检测到用户手动滑动后，暂停自动操作多久。
+         *
+         * 场景：用户往回滑去看广告后面的内容，结果广告还在屏幕上，
+         * 引擎判定「这是广告」又把他滑走 —— 用户会觉得 App 在跟他抢。
+         *
+         * 时长要小：这个窗口对「正常刷到广告」也是生效的（用户刷到广告本身
+         * 就是一次滑动），设太大会让自动跳广告明显变慢 —— 实测 3 秒会让
+         * 抖音从 1 秒级拖到 3–5 秒。1.2 秒够用户看清自己滑到了哪里，
+         * 又不会拖累自动化。
+         */
+        private const val USER_SCROLL_PAUSE_MS = 1_200L
+
         
         @Volatile
         var isDragging = false
@@ -123,9 +168,17 @@ class DramaDetector(private val service: AccessibilityService) {
     private var lastAdSwipeAt = 0L
     private var adSwipeChainStartedAt = 0L
     private var lastCooldownNoticeAt = 0L
+    private var lastReportLogAt = 0L
+    private var lastConfirmLogAt = 0L
     
     // 稀疏树确认
     private var sparseAdSinceAt = 0L
+
+    /** 上次我们自己 dispatchGesture 的时间点，用来过滤「自己造成的滚动」。 */
+    private var lastSelfGestureAt = 0L
+
+    /** 用户手动滑动后，自动操作暂停到这个时间点。 */
+    private var userScrollPausedUntil = 0L
     
     // 截图探测
     private val probeExecutor = Executors.newSingleThreadExecutor()
@@ -154,6 +207,13 @@ class DramaDetector(private val service: AccessibilityService) {
         }
     }
     
+    /** 用户滑动暂停到期后立刻恢复扫描，不等看门狗。 */
+    private val resumeRunnable = Runnable {
+        if (isEnabled() && !isDragging && !isUserScrollPaused()) {
+            detectAndAct(isWindowStateChange = false)
+        }
+    }
+
     // 看门狗
     private val watchdogRunnable = object : Runnable {
         override fun run() {
@@ -185,6 +245,15 @@ class DramaDetector(private val service: AccessibilityService) {
         if (!isEnabled()) return
         
         val type = event.eventType
+
+        // 用户手动滑动：暂停自动操作，把主动权交还给他。
+        // 场景：用户往回滑去看广告后面那点内容，广告还在屏幕上，
+        // 引擎如果继续按规则上滑，就是在跟用户抢操作。
+        if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            onScrollEvent(event)
+            return
+        }
+
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) return
@@ -229,6 +298,52 @@ class DramaDetector(private val service: AccessibilityService) {
         detectAndAct(onResult)
     }
 
+    /**
+     * 滚动事件处理：区分「谁滑的」和「往哪个方向滑」。
+     *
+     * 两层判断：
+     * 1. **谁滑的**：dispatchGesture 之后 1.2 秒内的滚动算自己造成的，忽略。
+     *    不用手势回调精确标记是因为那个回调时机不可靠（有时不回调）。
+     * 2. **哪个方向**：只有「往回滑」才暂停。
+     *    - 往回滑（scrollDeltaY < 0，内容往后翻）= 用户在找已经看过的内容，
+     *      这时引擎再上滑就是在跟他抢。
+     *    - 往前滑（正常往下刷）= 用户就是在往下看，引擎该正常接管，
+     *      不能暂停 —— 否则「刷到广告」这个动作本身就会把自动跳广告拖慢。
+     *
+     * 这个区分是实测出来的：一开始对所有滑动都暂停，抖音的广告响应
+     * 从 1 秒级被拖到 3–5 秒，因为刷到广告那一下也是滑动。
+     */
+    private fun onScrollEvent(event: AccessibilityEvent) {
+        if (!isEnabled()) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastSelfGestureAt < SELF_GESTURE_GRACE_MS) {
+            // 自己刚滑过，这个滚动是我造成的，忽略
+            return
+        }
+
+        // 方向：负值 = 内容往回滚（用户在看前面已看过的内容）
+        // 有些 App 不填这个字段（返回 0），此时按「不暂停」处理更安全：
+        // 宁可偶尔跟用户抢一下，也不要让自动化整体变慢。
+        val deltaY = runCatching { event.scrollDeltaY }.getOrDefault(0)
+        if (deltaY >= 0) {
+            // 往前滑或拿不到方向：不暂停，让引擎正常工作
+            return
+        }
+
+        userScrollPausedUntil = now + USER_SCROLL_PAUSE_MS
+        resetAdSwipeChain()
+        sparseAdSinceAt = 0L
+        Log.d(TAG, "用户往回滑(Δ=$deltaY)，暂停自动操作 ${USER_SCROLL_PAUSE_MS}ms")
+
+        // 暂停到期后主动扫一次，不干等看门狗（否则最长再等 3 秒）
+        handler.removeCallbacks(resumeRunnable)
+        handler.postDelayed(resumeRunnable, USER_SCROLL_PAUSE_MS + 80L)
+    }
+
+    /** 当前是否处在「用户刚滑过」的暂停窗口里。 */
+    private fun isUserScrollPaused(): Boolean =
+        SystemClock.uptimeMillis() < userScrollPausedUntil
+
     private fun resetAdSwipeChain() {
         adSwipeStreak = 0
         adSwipeChainStartedAt = 0L
@@ -236,6 +351,13 @@ class DramaDetector(private val service: AccessibilityService) {
 
     private fun detectAndAct(onResult: (String) -> Unit = {}, isWindowStateChange: Boolean = false) {
         if (isDragging) return
+        // 用户刚手动滑过：这期间既不判定也不动作。
+        // 只跳过动作是不够的 —— 判定还会累计 confirmMs、改 adSwipeStreak，
+        // 等暂停结束可能立刻触发一次"补动作"，仍然是在跟用户抢。
+        if (isUserScrollPaused()) {
+            report("用户正在手动操作，暂不介入", onResult)
+            return
+        }
         lastDetectAt = SystemClock.uptimeMillis()
         
         val fgPkg = foregroundPackage() ?: run {
@@ -271,17 +393,41 @@ class DramaDetector(private val service: AccessibilityService) {
         val frameW = frame?.width() ?: 0
         val frameH = frame?.height() ?: 0
 
-        Log.d(TAG, "scan: fg=$fgPkg nodes=${nodes.size} textLen=${pageText.length}")
-
-        // 页面文本变化时才打印，避免刷屏；排查误判时这是最关键的一行
-        if (pageText != lastLoggedPageText) {
-            lastLoggedPageText = pageText
-            Log.d(TAG, "pageText[${fgPkg}]: ${pageText.take(160)}")
+        // 日志只在 debug 构建里打。
+        // 原来这两行无条件每帧执行：字符串拼接 + logcat 写入在事件密集时
+        // （红果首页轮播可到 50ms 一次）本身就是可观的开销，Release 版不需要。
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "scan: fg=$fgPkg nodes=${nodes.size} textLen=${pageText.length}")
+            // 页面文本变化时才打印，避免刷屏；排查误判时这是最关键的一行
+            if (pageText != lastLoggedPageText) {
+                lastLoggedPageText = pageText
+                Log.d(TAG, "pageText[${fgPkg}]: ${pageText.take(160)}")
+            }
         }
         
         // 订阅规则优先；规则包未命中或被护栏拦下时回退到内置规则
         var action = RuleEngine.match(service, nodes, pageText, frameW, frameH, fgPkg)
             ?: DramaRules.match(nodes, pageText, frameW, frameH, fgPkg)
+
+        // 规则没命中，但可能是「确认时间还没等够」而不是「不是广告」。
+        // 这时主动安排一次短延迟重扫，而不是干等下一个界面事件 ——
+        // 内容事件被 350ms 节流挡掉、或页面静止不产生事件时，
+        // 光靠事件碰运气会把响应拖到 1 秒以上。
+        // 引擎会回报「还有规则在等确认」以及还要等多久。
+        if (action == null) {
+            val wait = RuleEngine.pendingConfirmWaitMs(fgPkg)
+            if (wait > 0L) {
+                // 这条是诊断关键：判据已命中、只是确认没等够，还要等多久。
+                val nowMs = SystemClock.uptimeMillis()
+                if (nowMs - lastConfirmLogAt >= REPORT_LOG_GAP_MS) {
+                    lastConfirmLogAt = nowMs
+                    DevLog.event("scan", "判据命中，等确认 ${wait}ms")
+                }
+                scheduleRetry(wait.coerceAtLeast(60L), "等待规则确认(${wait}ms)")
+            } else if (BuildConfig.DEBUG) {
+                DevLog.event("scan", "本帧未命中任何规则")
+            }
+        }
         
         // 横屏橙色按钮检测（仅广告跳过）
         val nowOrange = SystemClock.uptimeMillis()
@@ -444,6 +590,14 @@ class DramaDetector(private val service: AccessibilityService) {
 
     /** 统一上报：同时写状态对象和回调，避免 UI 与日志不一致。 */
     private fun report(msg: String, onResult: (String) -> Unit) {
+        // 落一条诊断日志：以前只有「动作执行」才写日志，
+        // 「为什么没执行、卡在哪一步」完全没有记录，用户反馈慢时无从定位。
+        // 这里节流成最多每 400ms 一条，避免高频扫描把日志刷爆。
+        val now = SystemClock.uptimeMillis()
+        if (now - lastReportLogAt >= REPORT_LOG_GAP_MS) {
+            lastReportLogAt = now
+            DevLog.event("scan", msg)
+        }
         A11yState.status = msg
         onResult(msg)
     }
@@ -556,7 +710,10 @@ class DramaDetector(private val service: AccessibilityService) {
             DramaActionType.SWIPE_DOWN -> swipe(up = false)
             DramaActionType.SWIPE_LEFT -> swipe(horizontal = true, toRight = false)
             DramaActionType.SWIPE_RIGHT -> swipe(horizontal = true, toRight = true)
-            DramaActionType.BACK -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            DramaActionType.BACK -> {
+                lastSelfGestureAt = SystemClock.uptimeMillis()
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            }
         }
     }
 
@@ -578,6 +735,8 @@ class DramaDetector(private val service: AccessibilityService) {
         }
         val stroke = GestureDescription.StrokeDescription(path, 0, 250)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        // 记下时间，之后 1.2 秒内的滚动事件会被认作「自己造成的」而忽略
+        lastSelfGestureAt = SystemClock.uptimeMillis()
         return service.dispatchGesture(gesture, null, null)
     }
 
@@ -761,8 +920,15 @@ class DramaDetector(private val service: AccessibilityService) {
     private fun collectNodes(root: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>) {
         val stack = ArrayDeque<AccessibilityNodeInfo>()
         stack.add(root)
+        var visited = 0
         while (stack.isNotEmpty()) {
             if (isDragging) return
+            // 节点数保护：超出上限就收手，剩下的句柄统一回收。
+            // 不设上限时，店铺商品列表这类页面会把单帧拖到几十毫秒。
+            if (++visited > MAX_SCAN_NODES) {
+                while (stack.isNotEmpty()) recycleQuietly(stack.removeLast())
+                return
+            }
             val node = stack.removeLast()
             val visible = try { node.isVisibleToUser } catch (_: Throwable) { false }
             if (!visible) {
@@ -790,26 +956,40 @@ class DramaDetector(private val service: AccessibilityService) {
                 win.type != AccessibilityWindowInfo.TYPE_SYSTEM
             ) continue
             val root = try { win.root } catch (_: Throwable) { null } ?: continue
-            try {
-                val pkg = root.packageName?.toString()
-                if (pkg in NON_TARGET_PACKAGES) continue
-                if (!win.isActive && pkg != fgPkg) continue
-                collectNodes(root, out)
-            } finally {
-                // 根节点本身通常没有文案，不会进入 out，需要单独回收
-                if (out.none { it === root }) recycleQuietly(root)
+            val pkg = runCatching { root.packageName?.toString() }.getOrNull()
+            // 跳过的窗口要把 root 回收掉，否则句柄泄漏
+            if (pkg == null || pkg in NON_TARGET_PACKAGES || (!win.isActive && pkg != fgPkg)) {
+                recycleQuietly(root)
+                continue
             }
+            val before = out.size
+            collectNodes(root, out)
+            // 根节点通常没有文案、不会被加进 out，需要单独回收。
+            // 原来用 out.none { it === root } 判断 —— 那是每处理一个窗口
+            // 就把整个节点列表线性扫一遍（150 个节点 × N 个窗口）。
+            // 改成只在「本窗口新增的区间」里找，代价与新增节点数成正比。
+            if (!containsIdentity(out, before, root)) recycleQuietly(root)
         }
         if (out.isEmpty()) {
             val root = try { service.rootInActiveWindow } catch (_: Throwable) { null }
             if (root != null) {
-                try {
-                    collectNodes(root, out)
-                } finally {
-                    if (out.none { it === root }) recycleQuietly(root)
-                }
+                val before = out.size
+                collectNodes(root, out)
+                if (!containsIdentity(out, before, root)) recycleQuietly(root)
             }
         }
+    }
+
+    /** 从 [from] 开始按引用查找，避免每次都扫整个列表。 */
+    private fun containsIdentity(
+        list: List<AccessibilityNodeInfo>,
+        from: Int,
+        target: AccessibilityNodeInfo,
+    ): Boolean {
+        for (i in from until list.size) {
+            if (list[i] === target) return true
+        }
+        return false
     }
 
     @Suppress("DEPRECATION")

@@ -2,9 +2,36 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+/**
+ * 两条独立的版本线（正式版 / 调试版）。
+ *
+ * 之所以分开：调试版跟着日常改动走，每次改代码就 +1；正式版只在 dev 合并到 main
+ * 决定发布时 +1。共用一套版本号会让「调试版发了 20 次」把正式版版本号也顶上去，
+ * 发布时必须人为挑一个数字，容易乱。
+ *
+ * CI 读版本时也读这两个常量：
+ * - debug release 的 xukan-version/code 读 DEBUG_*（调试版更新器用）
+ * - 正式版 release 的 tag 读 RELEASE_*（正式版更新器用）
+ *
+ * 发版规则：
+ * - 改了代码、只在 dev 验证 → DEBUG_VERSION_CODE +1，必要时 DEBUG_VERSION_NAME +0.0.1
+ * - dev 合并到 main 发布正式版 → RELEASE_VERSION_CODE +1，RELEASE_VERSION_NAME +0.0.1，
+ *   并在 CHANGELOG.md 补对应版本段落
+ */
+val RELEASE_VERSION_NAME = "1.0.23"
+val RELEASE_VERSION_CODE = 43
+/**
+ * 调试版版本线：干净的点分版本号，不带 debug 字样。
+ *
+ * 正式版与调试版用不同签名、不同包名（com.xukan.app / com.xukan.app.debug），
+ * 装在一起不会冲突，所以版本号不需要靠 -debug 后缀区分 —— 那样只会让
+ * 设置页和更新提示里的版本号又长又难看。两条线各自独立递增即可。
+ */
+val DEBUG_VERSION_NAME = "1.0.39"
+val DEBUG_VERSION_CODE = 42
 
 /**
  * 正式版签名配置。凭据放 `keystore.properties`（已 gitignore，**必须自行备份**：
@@ -25,9 +52,11 @@ android {
         applicationId = "com.xukan.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.0.22"
+        // 默认用正式版版本；debug 版在下方 androidComponents 里覆盖成独立版本线。
+        versionCode = RELEASE_VERSION_CODE
+        versionName = RELEASE_VERSION_NAME
     }
+
 
     signingConfigs {
         /**
@@ -75,7 +104,8 @@ android {
             // 与正式版彻底分开：包名和名字都带后缀，两个版本可以同时装在手机上，
             // 无障碍设置里也能一眼分清哪个是哪个。
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            // 版本号不带 debug 后缀：版本线由上方 applicationVariants 的
+            // versionNameOverride 覆盖为 DEBUG_VERSION_NAME（干净的点分版本号）。
             // CI 上换成固定签名，新包可以直接覆盖旧包
             signingConfigs.findByName("ci")?.let { signingConfig = it }
         }
@@ -96,8 +126,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    // AGP 9 / Kotlin 2.5：kotlinOptions 已废弃，改用 compilerOptions DSL
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
     }
 
     buildFeatures {
@@ -110,11 +143,29 @@ android {
     }
 }
 
-dependencies {
-    implementation("androidx.core:core-ktx:1.17.0")
-    implementation("androidx.activity:activity-compose:1.10.1")
+/**
+ * debug 版使用独立的版本线（干净版本号，不带 debug 后缀）。
+ *
+ * AGP 9 移除了旧的 applicationVariants API，改用 androidComponents。
+ * 直接改写 variant 的 versionName / versionCode 为 DEBUG_*：
+ * 正式版与调试版包名、签名都不同，可以共存，不需要靠后缀区分。
+ */
+androidComponents {
+    onVariants { variant ->
+        if (variant.buildType == "debug") {
+            variant.outputs.forEach { output ->
+                output.versionName.set(DEBUG_VERSION_NAME)
+                output.versionCode.set(DEBUG_VERSION_CODE)
+            }
+        }
+    }
+}
 
-    implementation(platform("androidx.compose:compose-bom:2025.06.01"))
+dependencies {
+    implementation("androidx.core:core-ktx:1.18.0")
+    implementation("androidx.activity:activity-compose:1.13.0")
+
+    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")

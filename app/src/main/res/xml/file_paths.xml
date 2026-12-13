@@ -5,4 +5,6 @@
     <files-path name="updates" path="updates/" />
     <!-- 兼容旧版系统下载器留下的路径 -->
     <external-files-path name="external_updates" path="updates/" />
+    <!-- 赞赏二维码分享给微信时用的缓存目录 -->
+    <cache-path name="reward" path="reward/" />
 </paths>

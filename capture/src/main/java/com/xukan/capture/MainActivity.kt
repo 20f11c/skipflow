@@ -42,7 +42,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * 采集器主界面。
@@ -68,6 +72,13 @@ private fun CaptureApp() {
     var lines by remember { mutableIntStateOf(0) }
     var bytes by remember { mutableLongStateOf(0L) }
     var adCount by remember { mutableIntStateOf(0) }
+    var overLimit by remember { mutableStateOf(false) }
+    var writeError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    // 更新检查状态
+    var checking by remember { mutableStateOf(false) }
+    var downloadState by remember { mutableStateOf<Updater.Result?>(null) }
 
     LaunchedEffect(Unit) {
         var tick = 0
@@ -75,12 +86,19 @@ private fun CaptureApp() {
             connected = CaptureService.instance != null
             overlayOn = MarkerOverlay.isShowing()
             count = CaptureService.count
-            // 文件统计要读全量，别跟界面刷新一样每秒来一次
-            if (tick % 3 == 0) {
-                val (l, b) = Capture.stats(ctx)
+            // 文件统计要读全量（十几 MB），绝对不能放在主线程 ——
+            // 原来的写法每 3 秒在主线程扫一遍整份 jsonl，界面直接卡成 ANR。
+            // 现在挪到 IO 线程，而且降到每 10 秒一次。
+            if (tick % 10 == 0) {
+                val (l, b, ads) = withContext(Dispatchers.IO) {
+                    val (lines, bytes) = Capture.stats(ctx)
+                    Triple(lines, bytes, Labels.stats(ctx).first)
+                }
                 lines = l
                 bytes = b
-                adCount = Labels.stats(ctx).first
+                adCount = ads
+                overLimit = withContext(Dispatchers.IO) { Capture.overDailyLimit(ctx) }
+                writeError = Jsonl.lastError
             }
             tick++
             delay(1000)
@@ -101,6 +119,13 @@ private fun CaptureApp() {
                 "刷目标应用时点悬浮条标记广告，同时抓下当时的节点树。",
                 fontSize = 13.sp,
                 color = Color(0xFF6A6A70),
+            )
+            Spacer(Modifier.height(2.dp))
+            // 版本号要能一眼看到：以前界面完全没有版本信息，装上后无从确认是不是新包
+            Text(
+                "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                fontSize = 12.sp,
+                color = Color(0xFF9A9AA0),
             )
 
             Spacer(Modifier.height(18.dp))
@@ -199,6 +224,92 @@ private fun CaptureApp() {
                 StatRow("已标记广告", "$adCount 条")
                 StatRow("自动采集", "$count 次")
                 StatRow("今日快照", "$lines 条 · ${formatBytes(bytes)}")
+                if (!writeError.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "写入失败：$writeError",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = Color(0xFFD70015),
+                    )
+                }
+                if (overLimit) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "已到今日采集上限（80MB），自动采集已暂停。\n" +
+                            "手动「标记广告」仍然可用；需要继续采集请清空今日数据。",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = Color(0xFFB25000),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // —— 采集器自身更新 ——
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("检查更新", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            when (val st = downloadState) {
+                                is Updater.Result.Progress -> {
+                                    val pct = if (st.total > 0) {
+                                        " ${st.downloaded * 100 / st.total}%"
+                                    } else ""
+                                    "下载中$pct · ${formatBytes(st.downloaded)}"
+                                }
+                                is Updater.Result.Done -> "下载完成，正在安装"
+                                is Updater.Result.Failed -> "失败：${st.reason}"
+                                null -> if (checking) "检查中…" else "采集器版本 ${BuildConfig.VERSION_NAME}"
+                            },
+                            fontSize = 12.sp,
+                            color = Color(0xFF6A6A70),
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (downloadState is Updater.Result.Progress) {
+                                Updater.cancel()
+                                downloadState = null
+                                return@OutlinedButton
+                            }
+                            checking = true
+                            downloadState = null
+                            scope.launch {
+                                val rel = withContext(Dispatchers.IO) { Updater.check(ctx) }
+                                checking = false
+                                if (rel == null) {
+                                    android.widget.Toast.makeText(
+                                        ctx, "已是最新版 ${BuildConfig.VERSION_NAME}",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                } else {
+                                    downloadState = Updater.Result.Progress(0, -1)
+                                    // download() 在 IO 线程回调，Compose state 必须回主线程改
+                                    val main = android.os.Handler(android.os.Looper.getMainLooper())
+                                    withContext(Dispatchers.IO) {
+                                        Updater.download(ctx, rel.url) { r ->
+                                            main.post {
+                                                downloadState = r
+                                                if (r is Updater.Result.Done) {
+                                                    Updater.install(ctx, r.uri)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !checking,
+                    ) {
+                        Text(
+                            if (downloadState is Updater.Result.Progress) "取消" else "检查更新",
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(18.dp))
@@ -279,13 +390,15 @@ private fun CaptureApp() {
 
             OutlinedButton(
                 onClick = {
-                    val id = Labels.undoLast(ctx)
-                    adCount = Labels.stats(ctx).first
-                    android.widget.Toast.makeText(
-                        ctx,
-                        if (id.isNullOrBlank()) "没有可撤销的标注" else "已撤销 $id",
-                        android.widget.Toast.LENGTH_SHORT,
-                    ).show()
+                    scope.launch {
+                        val id = withContext(Dispatchers.IO) { Labels.undoLast(ctx) }
+                        adCount = withContext(Dispatchers.IO) { Labels.stats(ctx).first }
+                        android.widget.Toast.makeText(
+                            ctx,
+                            if (id.isNullOrBlank()) "没有可撤销的标注" else "已撤销 $id",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF0056B3)),
@@ -295,10 +408,16 @@ private fun CaptureApp() {
 
             OutlinedButton(
                 onClick = {
-                    Capture.clear(ctx)
-                    Labels.clear(ctx)
                     count = 0
                     adCount = 0
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            Capture.clear(ctx)
+                            Labels.clear(ctx)
+                        }
+                        lines = 0
+                        bytes = 0L
+                    }
                 },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD70015)),
