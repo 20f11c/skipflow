@@ -154,6 +154,44 @@
 用 `exclude` 而不是把判据写进 App 的护栏层，是因为规则包是热更新的：
 改一句 JSON 推上去，用户下次检查更新就生效；写进代码则要重新发版、用户重装。
 
+#### `excludeState` / `state` —— 按控件状态判断
+
+有些判据看文案不靠谱，看**控件状态**才准。这类判断也能写在规则里：
+
+```json
+{
+  "id": "dy-live-card",
+  "anchor": {
+    "regex": ["直播中"],
+    "exclude": ["回到首页", "购物车"],
+    "excludeState": "editable"
+  },
+  "action": "swipeUp"
+}
+```
+
+`excludeState: "editable"` 的意思是：树里一旦出现输入框，这条规则就不成立。
+评论区打开时底下视频的节点仍留在树里，文案判据会误命中 —— 有输入框就说明
+用户正在评论/搜索面板上，这时不该替他滑走。控件的布尔属性不随版本改文案而变化，
+比匹配「说点什么」这类提示语可靠。
+
+支持的状态名（对应 `AccessibilityNodeInfo` 的布尔属性）：
+
+| 名字 | 含义 |
+|---|---|
+| `editable` | 输入框 |
+| `clickable` | 可点击 |
+| `scrollable` | 可滚动 |
+| `checkable` | 可选中控件（复选框/开关） |
+| `selected` | 已选中 |
+| `focused` | 已聚焦 |
+
+另有一种判据类型 `nodeState`，语义是「树里存在该状态的节点 → 命中」：
+
+```json
+{"type": "nodeState", "anchor": {"state": "editable"}, "action": "none"}
+```
+
 ### 5.2 `viewId` — 资源 ID
 
 ```json

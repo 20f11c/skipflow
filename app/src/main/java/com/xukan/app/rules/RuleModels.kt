@@ -64,6 +64,15 @@ data class RuleSpec(
      * 有了 exclude，这些区分可以完全写在规则包里。
      */
     val exclude: List<String> = emptyList(),
+    /**
+     * 排除条件（结构版）：树里存在处于该状态的节点时，整条不命中。
+     *
+     * 与 [exclude] 是同一语义的两个维度 —— 一个按文案排除，一个按控件状态排除。
+     * 典型用例：评论区浮层打开时，底下视频的节点仍在树里，文案判据照样命中，
+     * 但这时用户在看评论，不该动作。判定「浮层打开了」最稳的方式就是
+     * `excludeState = "editable"`（有输入框 = 评论/搜索面板展开）。
+     */
+    val excludeState: String = "",
     /** 整页文案长度上限，用来把「正剧播放器」和「几乎没有文案的广告页」区分开。 */
     val maxPageTextLen: Int = -1,
     /** 节点数上限，稀疏树兜底用。 */
@@ -71,6 +80,22 @@ data class RuleSpec(
     /** 命中节点相对屏幕的尺寸上限，用来排除整页创意容器。 */
     val maxWidthRatio: Float = -1f,
     val maxHeightRatio: Float = -1f,
+    /**
+     * `nodeState` 判据要匹配的节点状态名。
+     *
+     * 可选值对应 AccessibilityNodeInfo 上的布尔属性：
+     * - `editable`   输入框（评论面板、搜索框打开时的典型标志）
+     * - `clickable`  可点击
+     * - `scrollable` 可滚动
+     * - `checkable`  可选中的控件（复选框/开关）
+     * - `selected`   已选中
+     * - `focused`    已聚焦
+     *
+     * 这些是**结构判据**而不是文案判据：控件的属性不会随 App 改文案而失效，
+     * 比猜「说点什么」这类提示语可靠得多。放进规则后，
+     * 「评论区打开时不介入」这种事就不必写死在 App 里。
+     */
+    val state: String = "",
     /** any | topRight | topLeft */
     val region: String = "any",
     /** true = 不受动作冷却限制（片尾续播用）。 */

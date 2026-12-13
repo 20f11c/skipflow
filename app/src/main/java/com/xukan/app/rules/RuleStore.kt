@@ -45,7 +45,13 @@ object RuleStore {
     private const val SOURCE_TIMEOUT_MS = 8_000
     private const val DEFAULT_COOLDOWN_MS = 1500L
 
-    private val TYPES = setOf("pageText", "viewId", "className", "clickText", "sparse", "adBadge")
+    private val TYPES = setOf(
+        "pageText", "viewId", "className", "clickText", "sparse", "adBadge", "nodeState",
+    )
+    /** nodeState 支持的节点状态名，来自 AccessibilityNodeInfo 的布尔属性。 */
+    private val NODE_STATES = setOf(
+        "editable", "clickable", "scrollable", "checkable", "selected", "focused",
+    )
     private val ACTIONS = setOf("swipeUp", "swipeDown", "click", "back", "wait", "none")
     private val REGIONS = setOf("any", "topRight", "topLeft")
 
@@ -499,6 +505,8 @@ object RuleStore {
             regex = regexes,
             contains = anchor.textList("contains"),
             exclude = anchor.textList("exclude"),
+            state = anchor.textOrNull("state") ?: "",
+            excludeState = anchor.textOrNull("excludeState") ?: "",
             maxPageTextLen = anchor.optInt("maxPageTextLen", -1),
             maxNodes = anchor.optInt("maxNodes", -1),
             maxWidthRatio = anchor.optDouble("maxWidthRatio", -1.0).toFloat(),

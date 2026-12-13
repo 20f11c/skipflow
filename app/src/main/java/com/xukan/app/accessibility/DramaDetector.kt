@@ -137,20 +137,6 @@ class DramaDetector(private val service: AccessibilityService) {
          */
         private const val USER_SCROLL_PAUSE_MS = 1_200L
 
-        /**
-         * 评论面板的配套互动词（辅助判据）。
-         *
-         * 主判据是「树里有可编辑输入框」，这里只用于日志与二次确认：
-         * 提示文案会随 App 版本变，不该当作硬条件。
-         */
-        private val COMMENT_SIDE_MARKERS = listOf(
-            "全部评论",
-            "条评论",
-            "展开更多",
-            "大家都在搜",
-            "回复",
-            "作者赞过",
-        )
         
         @Volatile
         var isDragging = false
@@ -343,42 +329,6 @@ class DramaDetector(private val service: AccessibilityService) {
         handler.postDelayed(resumeRunnable, USER_SCROLL_PAUSE_MS + 80L)
     }
 
-    /**
-     * 评论区 / 半屏弹层是否打开。
-     *
-     * 为什么需要它：评论区是覆盖在视频上的浮层，底下视频的节点仍然留在树里。
-     * 我们把所有窗口的文案拼成一个 pageText 做规则匹配，于是「广告」「购买同款」
-     * 「直播中」这些判据在评论区打开时照样命中 —— 用户在看评论，
-     * 引擎却把视频滑走了。之前淘汰「点击进入直播间」那条规则时也撞见过同一现象：
-     * 开评论面板的普通视频会让它误命中。
-     *
-     * **主判据用结构而不是文案**：评论面板必然带一个可编辑的输入框
-     * （isEditable == true），正常视频页没有。这比猜「说点什么」这类提示文案可靠，
-     * 因为提示语会随版本改，而输入框节点是控件的本质属性。
-     * 文案只作为辅助的第二重确认，两者都不命中才认为面板没开。
-     */
-    private fun isOverlayPanelOpen(
-        nodes: List<AccessibilityNodeInfo>,
-        pageText: String,
-        fgPkg: String,
-    ): Boolean {
-        // 只对信息流类 App 生效；红果有自己的一套护栏（正剧保护已覆盖）
-        if (fgPkg != "com.ss.android.ugc.aweme") return false
-
-        // 硬判据：树里存在可编辑输入框 = 评论/搜索类面板已经展开
-        val hasEditBox = nodes.any {
-            runCatching { it.isEditable }.getOrDefault(false)
-        }
-        if (!hasEditBox) return false
-
-        // 记一行日志便于排查（只有真的开了面板才会走到这里）
-        if (BuildConfig.DEBUG) {
-            val sideHit = COMMENT_SIDE_MARKERS.any { pageText.contains(it) }
-            Log.d(TAG, "评论区/弹层已展开（输入框=是，互动词=$sideHit），不介入")
-        }
-        return true
-    }
-
     /** 当前是否处在「用户刚滑过」的暂停窗口里。 */
     private fun isUserScrollPaused(): Boolean =
         SystemClock.uptimeMillis() < userScrollPausedUntil
@@ -444,17 +394,6 @@ class DramaDetector(private val service: AccessibilityService) {
             }
         }
         
-        // 护栏 0：评论区 / 弹层打开时不介入。
-        // 评论区是浮层，底下视频的节点仍然在树里 —— 我们把所有窗口的文案拼成
-        // 一个 pageText，于是「广告 / 购买同款 / 直播中」这些判据照样命中，
-        // 结果用户正在看评论，引擎却在替他把视频滑走。
-        // 必须放在规则匹配之前：放后面的话 confirmMs 还在累计、补滑链还在推进。
-        if (isOverlayPanelOpen(nodes, pageText, fgPkg)) {
-            report("评论区/弹层已打开，暂不介入", onResult)
-            recycleAll(nodes)
-            return
-        }
-
         // 订阅规则优先；规则包未命中或被护栏拦下时回退到内置规则
         var action = RuleEngine.match(service, nodes, pageText, frameW, frameH, fgPkg)
             ?: DramaRules.match(nodes, pageText, frameW, frameH, fgPkg)

@@ -214,12 +214,18 @@ object RuleEngine {
         // 放在最前面是为了让语义最简单 —— 「这一页不是我要处理的那类页面」，
         // 后面所有判据都不用再算。
         if (spec.exclude.any { it.isNotBlank() && pageText.contains(it) }) return null
+        // 结构化排除：树里有对应状态的节点就整条不成立。
+        // 评论区/搜索面板打开时会出现 isEditable 输入框，用它排除比匹配提示语可靠。
+        if (spec.excludeState.isNotBlank() &&
+            matchNodeStateNamed(spec.excludeState, nodes)
+        ) return null
         val matched = when (spec.type) {
             "pageText" -> matchText(spec, regexes, pageText)
             "viewId" -> matchViewId(spec, nodes)
             "className" -> matchClassName(spec, nodes, pageText)
             "sparse" -> matchSparse(spec, nodes, pageText)
             "adBadge" -> matchAdBadge(spec, nodes, frameW, frameH)
+            "nodeState" -> matchNodeState(spec, nodes)
             "clickText" -> return clickTarget(spec, nodes, frameW, frameH)
                 ?.let { action to it }
             else -> false
@@ -260,6 +266,38 @@ object RuleEngine {
         return nodes.any { node ->
             val cls = node.className?.toString() ?: return@any false
             spec.any.any { it.isNotBlank() && cls.contains(it) }
+        }
+    }
+
+    /**
+     * 结构判据：树里是否存在处于某个状态的节点。
+     *
+     * 之所以单独做一种判据类型：页面文案会随版本改，控件的布尔属性不会。
+     * 「评论面板打开」最稳的判据是树里出现了 isEditable 的输入框，
+     * 这比匹配「说点什么」之类提示语可靠。做成规则后，
+     * 这类判断不必再写死在 App 的护栏层里。
+     */
+    private fun matchNodeState(spec: RuleSpec, nodes: List<AccessibilityNodeInfo>): Boolean =
+        matchNodeStateNamed(spec.state, nodes)
+
+    /** 树里是否有节点处于 [stateName] 描述的状态。 */
+    private fun matchNodeStateNamed(
+        stateName: String,
+        nodes: List<AccessibilityNodeInfo>,
+    ): Boolean {
+        if (stateName.isBlank()) return false
+        return nodes.any { node ->
+            runCatching {
+                when (stateName) {
+                    "editable" -> node.isEditable
+                    "clickable" -> node.isClickable
+                    "scrollable" -> node.isScrollable
+                    "checkable" -> node.isCheckable
+                    "selected" -> node.isSelected
+                    "focused" -> node.isFocused
+                    else -> false
+                }
+            }.getOrDefault(false)
         }
     }
 
