@@ -344,6 +344,34 @@ class DramaDetector(private val service: AccessibilityService) {
     }
 
     /**
+     * 是不是抖音的商品详情页 / 店铺页。
+     *
+     * 为什么需要：这两类页面上「直播中」（直播间入口）和「已售5万+」（销量）
+     * 都是正常 UI，但规则把它们当作信息流带货卡的特征，导致用户逛商品时被划走。
+     *
+     * 判据取自实测：5 个商品/店铺页 **100% 同时含「回到首页」与「购物车」**，
+     * 而信息流页面里这两个词从不出现（信息流底部是首页/朋友/拍摄/消息/我）。
+     * 用两个词联合判断，避免单个词在别处误伤。
+     */
+    private fun isProductOrStorePage(pageText: String, fgPkg: String): Boolean {
+        if (fgPkg != "com.ss.android.ugc.aweme") return false
+
+        // 商品详情页 / 直播间的商品卡：底部有「回到首页」和「购物车」两个常驻按钮。
+        // 实测 5 个商品页 100% 命中，信息流里从不出现。
+        if (pageText.contains("回到首页") && pageText.contains("购物车")) return true
+
+        // 店铺主页：结构完全不同（没有回到首页/购物车），靠店铺骨架识别。
+        // 实测 5 个店铺页里「件热卖商品」和「粉丝」都是 5/5 出现，
+        // 信息流里都不出现；再叠加「入会」进一步确认是店铺而不是别的页面。
+        val storeSkeleton = pageText.contains("件热卖商品") &&
+            pageText.contains("粉丝") &&
+            (pageText.contains("入会") || pageText.contains("尊享会员"))
+        if (storeSkeleton) return true
+
+        return false
+    }
+
+    /**
      * 评论区 / 半屏弹层是否打开。
      *
      * 为什么需要它：评论区是覆盖在视频上的浮层，底下视频的节点仍然留在树里。
@@ -451,6 +479,16 @@ class DramaDetector(private val service: AccessibilityService) {
         // 必须放在规则匹配之前：放后面的话 confirmMs 还在累计、补滑链还在推进。
         if (isOverlayPanelOpen(nodes, pageText, fgPkg)) {
             report("评论区/弹层已打开，暂不介入", onResult)
+            recycleAll(nodes)
+            return
+        }
+
+        // 护栏 0.5：抖音的商品详情页 / 店铺页不介入。
+        // 这两类页面里「直播中」「已售5万+」是正常 UI（直播间入口、销量），
+        // 但规则把它们当成信息流带货卡的特征，于是用户在逛商品/店铺时被划走。
+        // 实测 5 个商品页 100% 含「回到首页」+「购物车」，而信息流里从不出现这两个词。
+        if (isProductOrStorePage(pageText, fgPkg)) {
+            report("商品/店铺页，不介入", onResult)
             recycleAll(nodes)
             return
         }
