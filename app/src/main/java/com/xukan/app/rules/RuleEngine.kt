@@ -52,10 +52,12 @@ object RuleEngine {
         val regexes: List<Regex>,
     )
 
-    private var generation = 0
-    private var loadedGeneration = -1
-    private var loadedAt = 0L
-    private var compiled: List<Compiled> = emptyList()
+    // 这几个字段被无锁快路径读取（compiledRules 先在锁外判断缓存是否有效），
+    // 必须 @Volatile 保证可见性 —— 否则扫描线程可能一直读到旧的空列表。
+    @Volatile private var generation = 0
+    @Volatile private var loadedGeneration = -1
+    @Volatile private var loadedAt = 0L
+    @Volatile private var compiled: List<Compiled> = emptyList()
 
     private val lastActionAt = HashMap<String, Long>()
     private val windowStart = HashMap<String, Long>()
@@ -98,9 +100,25 @@ object RuleEngine {
      * 检测器用它判断「这个前台 App 要不要扫」—— 加订阅就能支持新 App，
      * 不需要在代码里维护白名单。
      */
-    @Synchronized
-    fun compiledPackageNames(ctx: Context): Set<String> =
-        compiledRules(ctx).mapNotNull { it.packageName.takeIf { p -> p.isNotBlank() } }.toSet()
+    /**
+     * 已加载规则覆盖的包名集合。
+     *
+     * 检测器每帧都会问一次「这个前台 App 要不要处理」，而原来每次调用都要
+     * `compiledRules()`（@Synchronized 抢锁）+ `mapNotNull{}.toSet()`（新建集合）。
+     * 结果只在规则重编译时才会变，缓存起来即可，缓存键用 generation。
+     */
+    fun compiledPackageNames(ctx: Context): Set<String> {
+        val gen = generation
+        if (gen == packageNamesGeneration) return packageNamesCache
+        val names = compiledRules(ctx)
+            .mapNotNullTo(HashSet()) { it.packageName.takeIf { p -> p.isNotBlank() } }
+        packageNamesCache = names
+        packageNamesGeneration = gen
+        return names
+    }
+
+    @Volatile private var packageNamesCache: Set<String> = emptySet()
+    @Volatile private var packageNamesGeneration = -1
 
     fun invalidate() {
         generation++
@@ -467,8 +485,22 @@ object RuleEngine {
 
     // ------------------------------------------------------- 规则编译
 
-    @Synchronized
+    /**
+     * 取编译好的规则。
+     *
+     * **无锁快路径**：每帧都会调用，正常情况（缓存有效）根本不需要进
+     * synchronized 块。原来整个方法都是 @Synchronized，等于每帧都要抢一次锁。
+     * 现在先在锁外检查缓存，只有真的要重编译时才进锁。
+     */
     private fun compiledRules(ctx: Context): List<Compiled> {
+        val now = SystemClock.elapsedRealtime()
+        if (loadedGeneration == generation && now - loadedAt < CACHE_TTL_MS) return compiled
+        return compiledRulesLocked(ctx)
+    }
+
+    @Synchronized
+    private fun compiledRulesLocked(ctx: Context): List<Compiled> {
+        // 进锁后复查：可能别的线程刚刚编译完
         val now = SystemClock.elapsedRealtime()
         if (loadedGeneration == generation && now - loadedAt < CACHE_TTL_MS) return compiled
 

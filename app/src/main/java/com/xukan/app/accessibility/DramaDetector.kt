@@ -75,6 +75,17 @@ class DramaDetector(private val service: AccessibilityService) {
 
         /** 诊断日志的最小间隔，避免高频扫描刷屏。 */
         private const val REPORT_LOG_GAP_MS = 400L
+
+        /**
+         * 单次扫描最多收集多少个节点。
+         *
+         * 实测算到 158 个（抖音信息流）。但这不是遍历数 —— 遍历会经过大量
+         * 无文本的布局节点。极端页面（店铺商品列表、超大 WebView）可能有上千个，
+         * 每多一个就是一次跨进程 IPC，单帧耗时能涨到几十毫秒。
+         * 2000 是很宽松的上限：正常页面根本到不了，
+         * 只有异常页面会被截断，而那种页面前置条件本来也会把它排除掉。
+         */
+        private const val MAX_SCAN_NODES = 2_000
         /** 穿山甲广告冷却时间 */
         private const val PANGLE_AD_COOLDOWN_MS = 6_000L
         
@@ -909,8 +920,15 @@ class DramaDetector(private val service: AccessibilityService) {
     private fun collectNodes(root: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>) {
         val stack = ArrayDeque<AccessibilityNodeInfo>()
         stack.add(root)
+        var visited = 0
         while (stack.isNotEmpty()) {
             if (isDragging) return
+            // 节点数保护：超出上限就收手，剩下的句柄统一回收。
+            // 不设上限时，店铺商品列表这类页面会把单帧拖到几十毫秒。
+            if (++visited > MAX_SCAN_NODES) {
+                while (stack.isNotEmpty()) recycleQuietly(stack.removeLast())
+                return
+            }
             val node = stack.removeLast()
             val visible = try { node.isVisibleToUser } catch (_: Throwable) { false }
             if (!visible) {
@@ -942,22 +960,35 @@ class DramaDetector(private val service: AccessibilityService) {
                 val pkg = root.packageName?.toString()
                 if (pkg in NON_TARGET_PACKAGES) continue
                 if (!win.isActive && pkg != fgPkg) continue
+                val before = out.size
                 collectNodes(root, out)
-            } finally {
-                // 根节点本身通常没有文案，不会进入 out，需要单独回收
-                if (out.none { it === root }) recycleQuietly(root)
+                // 根节点通常没有文案、不会被加进 out，需要单独回收。
+                // 原来用 out.none { it === root } 判断 —— 那是每处理一个窗口
+                // 就把整个节点列表线性扫一遍（150 个节点 × N 个窗口）。
+                // 改成只在「本窗口新增的部分」里找，代价与窗口节点数成正比。
+                if (!containsIdentity(out, before, root)) recycleQuietly(root)
             }
         }
         if (out.isEmpty()) {
             val root = try { service.rootInActiveWindow } catch (_: Throwable) { null }
             if (root != null) {
-                try {
-                    collectNodes(root, out)
-                } finally {
-                    if (out.none { it === root }) recycleQuietly(root)
-                }
+                val before = out.size
+                collectNodes(root, out)
+                if (!containsIdentity(out, before, root)) recycleQuietly(root)
             }
         }
+    }
+
+    /** 从 [from] 开始按引用查找，避免每次都扫整个列表。 */
+    private fun containsIdentity(
+        list: List<AccessibilityNodeInfo>,
+        from: Int,
+        target: AccessibilityNodeInfo,
+    ): Boolean {
+        for (i in from until list.size) {
+            if (list[i] === target) return true
+        }
+        return false
     }
 
     @Suppress("DEPRECATION")
