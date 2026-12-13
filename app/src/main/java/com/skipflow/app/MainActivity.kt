@@ -77,6 +77,9 @@ import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppTheme
 import com.skipflow.app.ui.theme.AppType
 import com.skipflow.app.ui.theme.LocalPalette
+import com.skipflow.app.ui.theme.ThemeMode
+import com.skipflow.app.ui.theme.currentThemeMode
+import com.skipflow.app.ui.theme.saveThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -93,7 +96,7 @@ class MainActivity : ComponentActivity() {
             // AppSettings 是同步的 SharedPreferences 读，放在 setContent 外也行，
             // 但这里需要在切换时重组，所以用 remember 包一层。
             var themeMode by remember {
-                mutableStateOf(currentThemeMode(this@MainActivity))
+                mutableStateOf<ThemeMode>(currentThemeMode(this@MainActivity))
             }
             // 外观切换只重建 Compose，不碰无障碍服务（提案第 8 节明确要求）
             val dark = when (themeMode) {
