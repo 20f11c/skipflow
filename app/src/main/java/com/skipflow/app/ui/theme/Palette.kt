@@ -43,6 +43,11 @@ data class Palette(
     val tintText: Color,
     /** 强调色的淡底：选中行背景。 */
     val tintSoft: Color,
+    /** 品牌强调面：首页状态卡这类「唯一的大面积着色块」。比 tintSoft 更饱和。 */
+    val brandSurface: Color,
+    /** 品牌渐变起点/终点（仅用于 logo 与首页主视觉，克制使用）。 */
+    val brandGradientStart: Color,
+    val brandGradientEnd: Color,
     /** 成功状态色（文字，实测 ≥4.5:1）。 */
     val success: Color,
     val successSoft: Color,
@@ -71,6 +76,9 @@ val LightPalette = Palette(
     onTint = Color(0xFFFFFFFF),
     tintText = Color(0xFF0B63C9),    // 可点文字：/canvas 5.38
     tintSoft = Color(0xFFE8F1FE),
+    brandSurface = Color(0xFF1B3A6B),
+    brandGradientStart = Color(0xFF168BFF),
+    brandGradientEnd = Color(0xFF20DCEB),
     success = Color(0xFF1E7B34),
     successSoft = Color(0xFFE3F5E8),
     warn = Color(0xFF8A5A00),
@@ -94,6 +102,9 @@ val DarkPalette = Palette(
     onTint = Color(0xFFFFFFFF),
     tintText = Color(0xFF4DA6FF),    // 可点文字：/canvas 7.29
     tintSoft = Color(0xFF152B52),
+    brandSurface = Color(0xFF16294F),
+    brandGradientStart = Color(0xFF168BFF),
+    brandGradientEnd = Color(0xFF20DCEB),
     success = Color(0xFF30D158),
     successSoft = Color(0xFF12351F),
     warn = Color(0xFFFF9F0A),

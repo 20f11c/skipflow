@@ -75,7 +75,14 @@ fun HomeScreen(
     permissions: List<PermissionRow>,
     stats: List<StatItem>,
     statsFootnote: String,
+    /** 规则概览：方案 §5.1 第 4 项，显示已启用规则与状态。 */
+    ruleSummary: String,
+    ruleStatus: String,
+    /** 最近活动：方案 §5.1 第 5 项，展示最近几条记录。 */
+    recentActivity: List<String>,
     actionLabel: String?,
+    onOpenSources: () -> Unit,
+    onOpenLog: () -> Unit,
     onAction: () -> Unit,
     onStatusClick: () -> Unit,
     bottomInset: Dp,
@@ -84,19 +91,19 @@ fun HomeScreen(
     Screen(title = "SkipFlow", bottomInset = bottomInset) {
         Spacer(Modifier.height(AppSpace.xs))
 
-        // —— 运行状态：全屏唯一的品牌色面 ——
+        // —— 主状态区：全屏唯一的品牌色面 ——
+        // 方案 §5.1 要求「运行状态成为第一视觉重点」，所以运行中用饱和的
+        // brandSurface（不是淡色底），让它在深色背景上一眼就能看到。
+        // 未运行时不铺满品牌色 —— 那会让人误以为一切正常。
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = AppSpace.l)
                 .clip(AppShape.card)
-                .background(if (running) p.tintSoft else p.card)
+                .background(if (running) p.brandSurface else p.card)
                 .then(
-                    if (running || p.isDark) {
-                        Modifier
-                    } else {
-                        Modifier.border(1.dp, p.hairline, AppShape.card)
-                    },
+                    if (running || p.isDark) Modifier
+                    else Modifier.border(1.dp, p.hairline, AppShape.card),
                 )
                 .clickable(
                     role = Role.Button,
@@ -108,19 +115,38 @@ fun HomeScreen(
         ) {
             Row(verticalAlignment = Alignment.Top) {
                 Box(modifier = Modifier.padding(top = 9.dp)) {
-                    Dot(color = if (running) p.tint else p.track, size = 9.dp)
+                    // 圆点用品牌蓝：运行中是实心亮点，暂停时退回轨道色
+                    Dot(color = if (running) p.brandGradientStart else p.track, size = 9.dp)
                 }
                 Spacer(Modifier.width(AppSpace.m))
                 Column {
-                    Text(text = headline, style = AppType.title, color = p.ink)
+                    Text(
+                        text = headline,
+                        style = AppType.title,
+                        color = if (running) Color.White else p.ink,
+                    )
                     Spacer(Modifier.height(AppSpace.xs))
-                    Text(text = subtitle, style = AppType.note, color = p.inkSoft)
+                    Text(
+                        text = subtitle,
+                        style = AppType.note,
+                        color = if (running) Color(0xCCFFFFFF) else p.inkSoft,
+                    )
                 }
             }
             if (actionLabel != null) {
                 Spacer(Modifier.height(AppSpace.l))
                 PrimaryButton(text = actionLabel, onClick = onAction)
             }
+        }
+
+        // —— 规则概览：方案 §5.1 第 4 项 ——
+        SectionLabel("规则")
+        Card {
+            ListRow(
+                title = ruleSummary,
+                subtitle = ruleStatus,
+                onClick = onOpenSources,
+            )
         }
 
         SectionLabel("其他权限")
@@ -163,6 +189,36 @@ fun HomeScreen(
                         color = p.inkMuted,
                         modifier = Modifier.padding(horizontal = AppSpace.l),
                     )
+                }
+            }
+        }
+
+        // —— 最近活动：方案 §5.1 第 5 项，最多几条 + 查看全部 ——
+        if (recentActivity.isNotEmpty()) {
+            SectionLabel("最近活动", trailing = "查看全部")
+            Card {
+                recentActivity.take(3).forEachIndexed { index, line ->
+                    if (index > 0) Divider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(AppSpace.l),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = line,
+                            style = AppType.note,
+                            color = p.inkSoft,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                if (recentActivity.size > 3) {
+                    Divider()
+                    ListRow(title = "查看全部", value = "${recentActivity.size} 条", onClick = onOpenLog)
+                } else {
+                    Divider()
+                    ListRow(title = "打开运行日志", onClick = onOpenLog)
                 }
             }
         }

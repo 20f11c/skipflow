@@ -432,6 +432,13 @@ private fun RootApp(
                         append(" · 上次续播 ${relativeTime(lastAt)}")
                     }
                 },
+                ruleSummary = if (enabledCount > 0) "$enabledCount 个规则源生效" else "没有启用的规则源",
+                ruleStatus = subscriptions.firstOrNull()?.let { sub ->
+                    "最近检查 ${relativeTime(sub.lastCheckedAt)}"
+                } ?: "去订阅页添加规则",
+                recentActivity = StatsStore.rows(ctx).map { "${it.label} · ${it.count} 次" },
+                onOpenSources = { push(ROUTE_SOURCES) },
+                onOpenLog = { push(ROUTE_LOG) },
                 actionLabel = when {
                     !targetInstalled -> null
                     !a11yEnabledInSettings -> "开启无障碍服务"
