@@ -530,6 +530,7 @@ private fun RootApp(
                     devLogEnabled = on
                 },
                 onOpenLog = { push(ROUTE_LOG) },
+                onOpenRules = { push(ROUTE_SOURCES) },
                 onOpenDiagnostics = { push(ROUTE_DIAG) },
                 onCheckUpdate = {
                     checkingUpdate = true

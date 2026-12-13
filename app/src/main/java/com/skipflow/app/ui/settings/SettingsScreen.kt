@@ -70,6 +70,7 @@ fun SettingsScreen(
     logCount: Long,
     onDevLogToggle: (Boolean) -> Unit,
     onOpenLog: () -> Unit,
+    onOpenRules: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onCheckUpdate: () -> Unit,
     checkingUpdate: Boolean,
@@ -117,14 +118,37 @@ fun SettingsScreen(
             )
         }
 
-        SectionLabel("诊断")
+        // —— 运行：方案 §5.5 要求「运行与权限」单独一组 ——
+        SectionLabel("运行")
         Card {
             ListRow(
                 title = "无障碍与运行状态",
                 subtitle = "连接、检测结果、节点数",
                 onClick = onOpenDiagnostics,
             )
+        }
+
+        // —— 更新：方案要求「应用更新与规则更新入口区分」 ——
+        SectionLabel("更新")
+        Card {
+            ListRow(
+                title = "应用更新",
+                subtitle = "检查 SkipFlow 新版本",
+                value = if (checkingUpdate) "检查中…" else null,
+                onClick = onCheckUpdate,
+            )
             Divider()
+            ListRow(
+                title = "规则更新",
+                subtitle = "在订阅页检查各规则源",
+                value = "${adaptedApps.size} 个应用",
+                onClick = onOpenRules,
+            )
+        }
+
+        // —— 日志 ——
+        SectionLabel("日志")
+        Card {
             ListRow(
                 title = "运行日志",
                 value = if (logCount > 0) "$logCount 条" else null,
@@ -142,12 +166,6 @@ fun SettingsScreen(
         SectionLabel("关于")
         Card {
             ListRow(title = "版本", value = versionName, showChevron = false)
-            Divider()
-            ListRow(
-                title = "检查更新",
-                value = if (checkingUpdate) "检查中…" else null,
-                onClick = onCheckUpdate,
-            )
             Divider()
             // 已适配应用：默认收起，点标题展开。每行 = 应用名 / 规则更新时间 / 项目地址(Star)
             ListRow(
