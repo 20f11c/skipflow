@@ -4,7 +4,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
- * 语义色板 — 对齐 Apple HIG 系统色。
+ * 语义色板 — 品牌化配色（SkipFlow Logo 的海军蓝 + 电光蓝）。
+ *
+ * 色值来源：UI/UX 重设计提案（2026-12-13），但**逐项用 WCAG 公式复算过**，
+ * 提案给的主色 #168BFF 上放白字只有 3.40:1 不达标，所以主按钮底改用
+ * #0A6FE0（白字 4.81）；#168BFF 保留在主色 token 里用于可点文字等场景。
  *
  * 依据 `color.md › Best practices`：避免一色多义、优先系统色、深浅色都要有对应变体；
  * 依据 `branding.md › Best practices`：强调色只用在主操作与选中态，品牌色留在内容层。
@@ -56,47 +60,47 @@ data class Palette(
 )
 
 val LightPalette = Palette(
-    canvas = Color(0xFFF2F2F7),
+    canvas = Color(0xFFF5F7FB),      // 微冷白，与品牌蓝同色相
     card = Color(0xFFFFFFFF),
-    sunken = Color(0xFFEFEFF4),
-    hairline = Color(0xFFE5E5EA),
-    ink = Color(0xFF000000),
-    inkSoft = Color(0xFF3C3C43),
-    inkMuted = Color(0xFF6A6A70),
-    tint = Color(0xFF007AFF),
+    sunken = Color(0xFFEEF2F8),
+    hairline = Color(0xFFDFE5EF),
+    ink = Color(0xFF172033),         // 深海军墨，不是纯黑 —— 与品牌同源
+    inkSoft = Color(0xFF4A5468),
+    inkMuted = Color(0xFF657085),    // 实测 /canvas 4.65
+    tint = Color(0xFF0A6FE0),        // 主按钮底：白字实测 4.81，达标
     onTint = Color(0xFFFFFFFF),
-    tintText = Color(0xFF0056B3),
-    tintSoft = Color(0xFFE5F1FF),
+    tintText = Color(0xFF0B63C9),    // 可点文字：/canvas 5.38
+    tintSoft = Color(0xFFE8F1FE),
     success = Color(0xFF1E7B34),
     successSoft = Color(0xFFE3F5E8),
     warn = Color(0xFF8A5A00),
     warnSoft = Color(0xFFFFF2D6),
     danger = Color(0xFFD70015),
     dangerSoft = Color(0xFFFFE5E6),
-    track = Color(0xFFD1D1D6),
+    track = Color(0xFFD1D6E0),
     scrim = Color(0x66000000),
     isDark = false,
 )
 
 val DarkPalette = Palette(
-    canvas = Color(0xFF000000),
-    card = Color(0xFF1C1C1E),
-    sunken = Color(0xFF2C2C2E),
-    hairline = Color(0xFF38383A),
-    ink = Color(0xFFFFFFFF),
-    inkSoft = Color(0xFFEBEBF5),
-    inkMuted = Color(0xFFA1A1A6),
-    tint = Color(0xFF0A84FF),
-    onTint = Color(0xFF1A1200),
-    tintText = Color(0xFF3E9BFF),
-    tintSoft = Color(0xFF102A44),
+    canvas = Color(0xFF07112D),      // 品牌海军蓝（logo 底色）
+    card = Color(0xFF111F40),
+    sunken = Color(0xFF1A2A50),
+    hairline = Color(0xFF2A3A60),
+    ink = Color(0xFFF2F5FC),         // 实测 /canvas 17.07
+    inkSoft = Color(0xFFB8C4DC),     // /canvas 10.62
+    inkMuted = Color(0xFF8A97B5),    // /canvas 6.37
+    tint = Color(0xFF0A6FE0),        // 主按钮底：白字 4.81
+    onTint = Color(0xFFFFFFFF),
+    tintText = Color(0xFF4DA6FF),    // 可点文字：/canvas 7.29
+    tintSoft = Color(0xFF152B52),
     success = Color(0xFF30D158),
     successSoft = Color(0xFF12351F),
     warn = Color(0xFFFF9F0A),
     warnSoft = Color(0xFF3A2A0B),
     danger = Color(0xFFFF453A),
     dangerSoft = Color(0xFF3A1A18),
-    track = Color(0xFF3A3A3C),
+    track = Color(0xFF2E3E63),
     scrim = Color(0x99000000),
     isDark = true,
 )

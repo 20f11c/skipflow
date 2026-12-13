@@ -34,9 +34,11 @@ import com.skipflow.app.ui.kit.SectionLabel
 import com.skipflow.app.ui.kit.SwitchRow
 import com.skipflow.app.ui.kit.Tone
 import com.skipflow.app.ui.kit.rememberTapFeedback
+import com.skipflow.app.ui.kit.SegmentedControl
 import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppType
 import com.skipflow.app.ui.theme.LocalPalette
+import com.skipflow.app.ui.theme.ThemeMode
 import com.skipflow.app.util.relativeTime
 
 /** 设置页「已适配应用」一行的数据，来自规则包。 */
@@ -55,11 +57,15 @@ data class AdaptedApp(
  * 权限与运行状态一律在首页（单一真相源）；规则更新策略在每个订阅的详情页。
  * 这里出现这三类内容都是重复。
  *
- * 没有「外观」分组：深浅色跟随系统。上一版给了三段控件，
- * 结果选了深色时状态栏图标还是黑的——系统栏外观不归 App 管。
+ * 「外观」分组提供三态：跟随系统 / 深色 / 浅色。
+ * 上一版做过三段控件但又撤掉，因为选了深色时状态栏图标还是黑的 ——
+ * 根因是 enableEdgeToEdge() 没传 SystemBarStyle，现在已在 MainActivity 里
+ * 随主题显式指定，这个问题已解决。
  */
 @Composable
 fun SettingsScreen(
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
     devLogEnabled: Boolean,
     logCount: Long,
     onDevLogToggle: (Boolean) -> Unit,
@@ -78,10 +84,39 @@ fun SettingsScreen(
     bottomInset: Dp,
 ) {
     val feedback = rememberTapFeedback()
+    val p = LocalPalette.current
     var confirmReset by remember { mutableStateOf(false) }
     var appsExpanded by remember { mutableStateOf(false) }
 
     Screen(title = "设置", bottomInset = bottomInset) {
+        SectionLabel("外观")
+        Card {
+            SegmentedControl(
+                options = listOf("跟随系统", "深色", "浅色"),
+                selectedIndex = when (themeMode) {
+                    ThemeMode.SYSTEM -> 0
+                    ThemeMode.DARK -> 1
+                    ThemeMode.LIGHT -> 2
+                },
+                onSelect = { index ->
+                    feedback.tap()
+                    onThemeModeChange(
+                        when (index) {
+                            1 -> ThemeMode.DARK
+                            2 -> ThemeMode.LIGHT
+                            else -> ThemeMode.SYSTEM
+                        },
+                    )
+                },
+            )
+            Spacer(Modifier.height(AppSpace.s))
+            Text(
+                text = "「跟随系统」会随 Android 的深色模式自动切换",
+                style = AppType.caption,
+                color = p.inkMuted,
+            )
+        }
+
         SectionLabel("诊断")
         Card {
             ListRow(
