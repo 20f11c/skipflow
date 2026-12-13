@@ -141,14 +141,12 @@ fun ConfirmDialog(
 enum class AppTab(val label: String) {
     Home("首页"),
     Sources("订阅"),
-    Log("日志"),
     Settings("设置"),
 }
 
 private fun AppTab.icon(): ImageVector = when (this) {
     AppTab.Home -> Icons.Outlined.Home
     AppTab.Sources -> Icons.Outlined.List
-    AppTab.Log -> Icons.Outlined.Article
     AppTab.Settings -> Icons.Outlined.Settings
 }
 

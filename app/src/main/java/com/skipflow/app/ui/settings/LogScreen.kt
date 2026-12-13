@@ -72,6 +72,7 @@ fun LogScreen(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onClear: () -> Unit,
+    onBack: () -> Unit,
     bottomInset: Dp,
 ) {
     val p = LocalPalette.current
@@ -97,10 +98,11 @@ fun LogScreen(
         }
     }
 
-    // 日志已是一级导航页（底部第 3 个 tab），不需要返回按钮 ——
-    // 那是二级页面的东西，放一级页上会让导航语义混乱。
+    // 日志是二级页面：从首页「最近活动 → 查看全部」进入，所以需要返回按钮。
+    // 普通用户不会主动看日志，单独占一级 tab 会挤压日常入口。
     Screen(
         title = "运行日志",
+        onBack = onBack,
         scroll = false,
         bottomInset = bottomInset,
     ) {

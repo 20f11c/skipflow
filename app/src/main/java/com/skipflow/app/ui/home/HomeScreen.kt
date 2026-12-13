@@ -217,7 +217,47 @@ fun HomeScreen(
             )
         }
 
-        // ⑤ 其他权限
+        // ⑤ 最近活动 —— 这也是运行日志的唯一入口。
+        // 日志是低频的诊断工具，不值得占一个一级 tab；但用户遇到问题时
+        // 需要能从这里进去，所以「最近几条 + 查看全部」是它的自然入口。
+        SectionLabel("最近活动")
+        Card {
+            if (recentActivity.isEmpty()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(AppSpace.l)) {
+                    Text(
+                        text = "还没有运行记录",
+                        style = AppType.row,
+                        color = p.ink,
+                    )
+                    Spacer(Modifier.height(AppSpace.xs))
+                    Text(
+                        text = "规则命中并执行动作后，这里会显示最近几条",
+                        style = AppType.caption,
+                        color = p.inkMuted,
+                    )
+                }
+                Divider()
+            } else {
+                recentActivity.take(3).forEach { line ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpace.l, vertical = AppSpace.m),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = line,
+                            style = AppType.note,
+                            color = p.inkSoft,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Divider()
+                }
+            }
+            ListRow(title = "查看全部日志", onClick = onOpenLog)
+        }
+
+        // ⑥ 其他权限
         SectionLabel("其他权限")
         Card {
             permissions.forEachIndexed { index, row ->

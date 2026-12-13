@@ -171,7 +171,8 @@ private fun routeFor(extra: String?): String = when (extra?.lowercase(Locale.US)
 
 private fun tabOf(route: String): AppTab = when {
     route == ROUTE_SOURCES || route.startsWith(DETAIL_PREFIX) || route.startsWith(RULES_PREFIX) -> AppTab.Sources
-    route == ROUTE_LOG -> AppTab.Log
+    // 日志是二级页面，从首页「最近活动」进入；归属首页 tab
+    route == ROUTE_LOG -> AppTab.Home
     route == ROUTE_SETTINGS || route == ROUTE_DIAG -> AppTab.Settings
     else -> AppTab.Home
 }
@@ -179,7 +180,6 @@ private fun tabOf(route: String): AppTab = when {
 private fun routeOf(tab: AppTab): String = when (tab) {
     AppTab.Home -> ROUTE_HOME
     AppTab.Sources -> ROUTE_SOURCES
-    AppTab.Log -> ROUTE_LOG
     AppTab.Settings -> ROUTE_SETTINGS
 }
 
@@ -677,6 +677,7 @@ private fun RootApp(
                     DevLog.clear()
                     toast(ctx, "运行日志已清空")
                 },
+                onBack = { pop() },
                 bottomInset = bottomInset,
             )
 
