@@ -171,13 +171,15 @@ private fun routeFor(extra: String?): String = when (extra?.lowercase(Locale.US)
 
 private fun tabOf(route: String): AppTab = when {
     route == ROUTE_SOURCES || route.startsWith(DETAIL_PREFIX) || route.startsWith(RULES_PREFIX) -> AppTab.Sources
-    route == ROUTE_SETTINGS || route == ROUTE_DIAG || route == ROUTE_LOG -> AppTab.Settings
+    route == ROUTE_LOG -> AppTab.Log
+    route == ROUTE_SETTINGS || route == ROUTE_DIAG -> AppTab.Settings
     else -> AppTab.Home
 }
 
 private fun routeOf(tab: AppTab): String = when (tab) {
     AppTab.Home -> ROUTE_HOME
     AppTab.Sources -> ROUTE_SOURCES
+    AppTab.Log -> ROUTE_LOG
     AppTab.Settings -> ROUTE_SETTINGS
 }
 
@@ -467,6 +469,21 @@ private fun RootApp(
 
             route == ROUTE_SOURCES -> SubscribeScreen(
                 subscriptions = subscriptions,
+                // 内联开关需要每个源的规则包与开关状态
+                packages = packages,
+                switchStates = remember(subscriptions, switchVersion, packages) {
+                    subscriptions.associate { sub ->
+                        sub.id to RuleSwitchStore.snapshot(
+                            ctx,
+                            sub.id,
+                            packages[sub.id]?.switches.orEmpty(),
+                        )
+                    }
+                },
+                onSwitchChange = { sub, switchId, on ->
+                    RuleSwitchStore.setOn(ctx, RuleSwitchStore.keyOf(sub.id, switchId), on)
+                    switchVersion++
+                },
                 checking = checkingAll,
                 pendingUpdates = pendingUpdates,
                 // 「全部检查」只报告，不落盘：有更新的源会在行内出现「更新到 vX」

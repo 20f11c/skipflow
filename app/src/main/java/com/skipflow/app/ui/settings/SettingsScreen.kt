@@ -90,32 +90,45 @@ fun SettingsScreen(
     var appsExpanded by remember { mutableStateOf(false) }
 
     Screen(title = "设置", bottomInset = bottomInset) {
-        SectionLabel("外观")
+        // 设计稿：三张可视化主题卡片（不是分段控件）。
+        // 卡片能同时显示图标、名称、描述和选中勾，信息量比分段控件大得多，
+        // 也让用户在点击前就知道每个选项是什么意思。
+        SectionLabel("外观设置")
         Card {
-            SegmentedControl(
-                options = listOf("跟随系统", "深色", "浅色"),
-                selectedIndex = when (themeMode) {
-                    ThemeMode.SYSTEM -> 0
-                    ThemeMode.DARK -> 1
-                    ThemeMode.LIGHT -> 2
-                },
-                onSelect = { index ->
-                    feedback.tap()
-                    onThemeModeChange(
-                        when (index) {
-                            1 -> ThemeMode.DARK
-                            2 -> ThemeMode.LIGHT
-                            else -> ThemeMode.SYSTEM
-                        },
+            Column(modifier = Modifier.padding(AppSpace.l)) {
+                Text(
+                    text = "选择 SkipFlow 的界面主题",
+                    style = AppType.caption,
+                    color = p.inkMuted,
+                )
+                Spacer(Modifier.height(AppSpace.m))
+                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.s)) {
+                    ThemeCard(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Outlined.Brightness4,
+                        title = "跟随系统",
+                        subtitle = "自动切换",
+                        selected = themeMode == ThemeMode.SYSTEM,
+                        onClick = { feedback.tap(); onThemeModeChange(ThemeMode.SYSTEM) },
                     )
-                },
-            )
-            Spacer(Modifier.height(AppSpace.s))
-            Text(
-                text = "「跟随系统」会随 Android 的深色模式自动切换",
-                style = AppType.caption,
-                color = p.inkMuted,
-            )
+                    ThemeCard(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Outlined.DarkMode,
+                        title = "深色",
+                        subtitle = "推荐",
+                        selected = themeMode == ThemeMode.DARK,
+                        onClick = { feedback.tap(); onThemeModeChange(ThemeMode.DARK) },
+                    )
+                    ThemeCard(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Outlined.LightMode,
+                        title = "浅色",
+                        subtitle = "明亮模式",
+                        selected = themeMode == ThemeMode.LIGHT,
+                        onClick = { feedback.tap(); onThemeModeChange(ThemeMode.LIGHT) },
+                    )
+                }
+            }
         }
 
         // —— 运行：方案 §5.5 要求「运行与权限」单独一组 ——
@@ -298,6 +311,70 @@ private fun AdaptedAppRow(app: AdaptedApp) {
                 ?: "—",
             style = AppType.note,
             color = if (app.homepage.isNullOrBlank()) p.inkMuted else p.tint,
+            maxLines = 1,
+        )
+    }
+}
+
+
+/**
+ * 主题选项卡片（设计稿设置页的三张卡）。
+ *
+ * 与分段控件的区别：卡片能放图标 + 名称 + 描述 + 选中勾，
+ * 用户点之前就知道「跟随系统」是自动切换、「深色」是推荐。
+ * 选中态同时用**边框 + 勾图标**双重标记，不只靠颜色（方案 §6）。
+ */
+@Composable
+private fun ThemeCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) p.tintSoft else p.sunken)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) p.tint else p.hairline,
+                shape = RoundedCornerShape(12.dp),
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = AppSpace.m),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) p.tintText else p.inkSoft,
+                modifier = Modifier.size(26.dp),
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = "已选中",
+                    tint = p.tint,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(AppSpace.s))
+        Text(
+            text = title,
+            style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
+            color = if (selected) p.tintText else p.ink,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            style = AppType.caption.copy(fontSize = 10.sp),
+            color = p.inkMuted,
             maxLines = 1,
         )
     }

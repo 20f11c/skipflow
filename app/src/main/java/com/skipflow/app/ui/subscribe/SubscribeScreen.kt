@@ -1,5 +1,14 @@
 package com.skipflow.app.ui.subscribe
 
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.Icons
+import com.skipflow.app.ui.theme.AppShape
+import com.skipflow.app.ui.kit.GradientButton
+import com.skipflow.app.ui.kit.StatusBadge
+import com.skipflow.app.rules.RulePackage
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -69,6 +78,11 @@ fun SubscribeScreen(
     onOpen: (RuleSubscription) -> Unit,
     onRetry: (RuleSubscription) -> Unit,
     onUpdate: (RuleSubscription) -> Unit,
+    /** 每个源的规则包（用于内联开关）。 */
+    packages: Map<String, RulePackage?> = emptyMap(),
+    /** 每个源的开关状态：subId → (switchId → on)。 */
+    switchStates: Map<String, Map<String, Boolean>> = emptyMap(),
+    onSwitchChange: (RuleSubscription, String, Boolean) -> Unit = { _, _, _ -> },
     bottomInset: Dp,
 ) {
     val p = LocalPalette.current
@@ -124,11 +138,14 @@ fun SubscribeScreen(
                     if (index > 0) Divider()
                     SourceRow(
                         sub = sub,
+                        pkg = packages[sub.id],
+                        switchStates = switchStates[sub.id].orEmpty(),
                         pendingVersion = pendingUpdates[sub.id],
                         onToggle = { onToggle(sub, it) },
                         onOpen = { onOpen(sub) },
                         onRetry = { onRetry(sub) },
                         onUpdate = { onUpdate(sub) },
+                        onSwitchChange = { swId, on -> onSwitchChange(sub, swId, on) },
                     )
                 }
             }
@@ -136,7 +153,19 @@ fun SubscribeScreen(
 
         Spacer(Modifier.height(AppSpace.xl))
         Column(modifier = Modifier.padding(horizontal = AppSpace.l)) {
-            SecondaryButton(text = "添加规则源", onClick = onAdd)
+            // 设计稿：底部是渐变按钮「+ 添加第三方规则」
+            GradientButton(
+                text = "添加第三方规则",
+                onClick = onAdd,
+                leading = {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            )
         }
         Footnote(
             "规则源只在本机解析，不执行远程代码，也拿不到你的剪贴板和账号。" +
@@ -148,120 +177,171 @@ fun SubscribeScreen(
 @Composable
 private fun SourceRow(
     sub: RuleSubscription,
+    pkg: RulePackage?,
+    switchStates: Map<String, Boolean>,
     pendingVersion: String?,
     onToggle: (Boolean) -> Unit,
     onOpen: () -> Unit,
     onRetry: () -> Unit,
     onUpdate: () -> Unit,
+    onSwitchChange: (String, Boolean) -> Unit,
 ) {
     val p = LocalPalette.current
     val feedback = rememberTapFeedback()
     val failed = sub.lastError != null && sub.enabled
 
-    Row(
+    // 官方源 id 即包名，可直接取目标 App 图标
+    val density = LocalDensity.current
+    val iconPx = with(density) { 40.dp.roundToPx() }
+    val appIcon = if (sub.id.contains('.') && !sub.id.startsWith("http")) {
+        rememberAppIcon(sub.id, iconPx)
+    } else null
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onOpen)
-            .heightIn(min = 68.dp)
-            .padding(start = AppSpace.l, end = AppSpace.m, top = AppSpace.m, bottom = AppSpace.m),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = AppSpace.l, vertical = AppSpace.s),
     ) {
-        // 方案 §5.2：列表项应包含「应用识别图标」。
-        // 官方源的 id 就是包名，直接用它取目标 App 图标；取不到返回 null 时
-        // 不占位（第三方源 id 是 URL，本来就没有图标）。
-        val density = LocalDensity.current
-        val iconPx = with(density) { 32.dp.roundToPx() }
-        val appIcon = if (sub.id.contains('.') && !sub.id.startsWith("http")) {
-            rememberAppIcon(sub.id, iconPx)
-        } else null
-        if (appIcon != null) {
-            Image(
-                bitmap = appIcon,
-                contentDescription = null,
-                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)),
-            )
-            Spacer(Modifier.width(AppSpace.m))
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = sub.name,
-                style = AppType.row,
-                color = p.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(AppSpace.xs))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Dot(
-                    color = when {
-                        failed -> p.danger
-                        sub.enabled -> p.success
-                        else -> p.track
-                    },
-                    size = 7.dp,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = statusOf(sub),
-                    style = AppType.caption,
-                    color = if (failed) p.danger else p.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (failed) {
-                    Spacer(Modifier.width(AppSpace.s))
-                    Text(
-                        text = "重试",
-                        style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
-                        color = p.ink,
-                        modifier = Modifier
-                            .clip(RetryShape)
-                            .clickable(role = Role.Button) {
-                                feedback.tap()
-                                onRetry()
-                            }
-                            .padding(horizontal = AppSpace.s, vertical = 2.dp),
-                    )
-                }
-                // 检查发现新版：只在检查后、更新前出现。检查不落盘，用户点这里才真正更新。
-                if (pendingVersion != null) {
-                    Spacer(Modifier.width(AppSpace.s))
-                    Text(
-                        text = "更新到 v$pendingVersion",
-                        style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
-                        color = p.tintText,
-                        modifier = Modifier
-                            .clip(RetryShape)
-                            .clickable(role = Role.Button) {
-                                feedback.tap()
-                                onUpdate()
-                            }
-                            .padding(horizontal = AppSpace.s, vertical = 2.dp),
+        // ① 头部：应用图标 + 名称/版本 + 运行状态徽章
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(AppShape.button)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(vertical = AppSpace.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(p.sunken),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (appIcon != null) {
+                    Image(bitmap = appIcon, contentDescription = null, modifier = Modifier.size(40.dp))
+                } else {
+                    Icon(
+                        Icons.Outlined.Description,
+                        contentDescription = null,
+                        tint = p.inkMuted,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
-        }
-        Spacer(Modifier.width(AppSpace.s))
-        Box(
-            modifier = Modifier
-                .clip(CircleShape)
-                .toggleable(
-                    value = sub.enabled,
-                    role = Role.Switch,
-                    onValueChange = {
-                        feedback.tap()
-                        onToggle(it)
-                    },
+            Spacer(Modifier.width(AppSpace.m))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = sub.name,
+                    style = AppType.row,
+                    color = p.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                .semantics { contentDescription = sub.name }
-                .padding(AppSpace.s),
-        ) {
-            Toggle(checked = sub.enabled)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = sub.version?.let { "v$it" } ?: "第三方源",
+                    style = AppType.caption,
+                    color = p.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(AppSpace.s))
+            StatusBadge(
+                text = when {
+                    failed -> "更新失败"
+                    sub.enabled -> "运行中"
+                    else -> "已停用"
+                },
+                color = when {
+                    failed -> p.danger
+                    sub.enabled -> p.success
+                    else -> p.inkMuted
+                },
+            )
         }
-        Spacer(Modifier.width(AppSpace.xs))
-        Chevron(color = p.inkMuted, size = 10.dp)
+
+        // ② 内联开关（设计稿：开关直接列在卡片里，不用点进详情）
+        val switches = pkg?.switches.orEmpty()
+        if (switches.isNotEmpty() && sub.enabled) {
+            Spacer(Modifier.height(AppSpace.xs))
+            switches.forEach { sw ->
+                InlineSwitchRow(
+                    label = sw.label,
+                    checked = switchStates[sw.id] ?: sw.defaultOn,
+                    onCheckedChange = { on -> onSwitchChange(sw.id, on) },
+                )
+            }
+        }
+
+        // ③ 底部：最后检查时间 + 重试/更新 + 启用开关
+        Spacer(Modifier.height(AppSpace.s))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "最后检查 · ${relativeTime(sub.lastCheckedAt)}",
+                style = AppType.caption,
+                color = p.inkMuted,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            if (failed) {
+                Text(
+                    text = "重试",
+                    style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.danger,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) { feedback.tap(); onRetry() }
+                        .padding(horizontal = AppSpace.s, vertical = 2.dp),
+                )
+            }
+            if (pendingVersion != null) {
+                Spacer(Modifier.width(AppSpace.xs))
+                Text(
+                    text = "更新到 v$pendingVersion",
+                    style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.tintText,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) { feedback.tap(); onUpdate() }
+                        .padding(horizontal = AppSpace.s, vertical = 2.dp),
+                )
+            }
+            Spacer(Modifier.width(AppSpace.s))
+            Toggle(checked = sub.enabled, onCheckedChange = onToggle)
+        }
+    }
+}
+
+/** 内联开关行：图标 + 文案 + 开关（设计稿订阅卡片里的那几行）。 */
+@Composable
+private fun InlineSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Outlined.PlayArrow,
+            contentDescription = null,
+            tint = if (checked) p.tintText else p.inkMuted,
+            modifier = Modifier.size(17.dp),
+        )
+        Spacer(Modifier.width(AppSpace.s))
+        Text(
+            text = label,
+            style = AppType.body,
+            color = if (checked) p.ink else p.inkMuted,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Toggle(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

@@ -1,5 +1,7 @@
 package com.skipflow.app.ui.kit
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -373,6 +375,102 @@ fun GradientButton(
                 style = AppType.heading,
                 color = Color.White,
             )
+        }
+    }
+}
+
+
+/**
+ * 状态徽章（设计稿的绿色「运行中」胶囊）。
+ *
+ * 比单纯一个圆点信息量大：圆点只能表示「有无」，徽章能写清状态文字，
+ * 方案 §6 要求「状态不能只靠颜色单独传达」，文字是必需的。
+ */
+@Composable
+fun StatusBadge(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.16f))
+            .padding(horizontal = AppSpace.s, vertical = 3.dp),
+    ) {
+        Text(
+            text = text,
+            style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
+            color = color,
+        )
+    }
+}
+
+/**
+ * 带前置图标的列表行（设计稿设置页每行左侧有图标）。
+ *
+ * 与 ListRow 的区别：那个是纯文字行。带图标时视觉重量不同，
+ * 需要额外的左内边距和图标尺寸约束，混在一起会让两种行的基线对不齐。
+ */
+@Composable
+fun IconListRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    title: String,
+    subtitle: String? = null,
+    value: String? = null,
+    valueTone: Tone = Tone.Muted,
+    showChevron: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
+                else Modifier,
+            )
+            .heightIn(min = 56.dp)
+            .padding(horizontal = AppSpace.l, vertical = AppSpace.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(p.sunken),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = p.tintText,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            Spacer(Modifier.width(AppSpace.m))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = AppType.row, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Spacer(Modifier.height(AppSpace.xs))
+                Text(
+                    text = subtitle,
+                    style = AppType.caption,
+                    color = p.inkMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (value != null) {
+            Spacer(Modifier.width(AppSpace.m))
+            Text(text = value, style = AppType.body, color = valueTone.color(p), maxLines = 1)
+        }
+        if (showChevron) {
+            Spacer(Modifier.width(AppSpace.s))
+            Chevron(color = p.inkMuted)
         }
     }
 }

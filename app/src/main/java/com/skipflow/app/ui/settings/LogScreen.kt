@@ -190,23 +190,7 @@ fun LogScreen(
                     ) {
                         items(entries) { entry ->
                             SelectionContainer {
-                                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                                    Text(
-                                        text = "${timeOf(entry.at)}  ${entry.level}/${entry.tag}",
-                                        style = AppType.mono,
-                                        color = when (entry.level) {
-                                            'E' -> p.danger
-                                            'W' -> p.ink
-                                            else -> p.inkMuted
-                                        },
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = entry.message,
-                                        style = AppType.mono,
-                                        color = p.inkSoft,
-                                    )
-                                }
+                                TimelineRow(entry = entry, palette = p)
                             }
                         }
                         if (total > entries.size) {
@@ -288,4 +272,62 @@ private fun formatBytes(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> "${bytes / 1024} KB"
     else -> String.format(Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
+}
+
+/**
+ * 时间线一行（设计稿：左侧彩色圆形状态图标，右侧事件 + 时间）。
+ *
+ * 设计稿用 ! / i 两种图标区分「警告 / 信息」，比纯文字等级（I/W/E）直观，
+ * 而且图标形状本身是第二重信号 —— 色觉障碍用户也能靠形状分辨
+ * （方案 §6 要求状态不能只靠颜色）。
+ */
+@Composable
+private fun TimelineRow(
+    entry: DevLog.Entry,
+    palette: com.skipflow.app.ui.theme.Palette,
+) {
+    val iconColor = when (entry.level) {
+        'E' -> palette.danger
+        'W' -> palette.warn
+        else -> palette.tint
+    }
+    val symbol = if (entry.level == 'I') "i" else "!"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp, horizontal = AppSpace.s),
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(iconColor.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = symbol,
+                style = AppType.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                color = iconColor,
+            )
+        }
+        Spacer(Modifier.width(AppSpace.m))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    text = entry.tag,
+                    style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.ink,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(AppSpace.s))
+                Text(text = timeOf(entry.at), style = AppType.caption, color = palette.inkMuted)
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(text = entry.message, style = AppType.note, color = palette.inkSoft)
+        }
+    }
 }

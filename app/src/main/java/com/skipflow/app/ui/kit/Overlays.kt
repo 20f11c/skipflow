@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -140,12 +141,14 @@ fun ConfirmDialog(
 enum class AppTab(val label: String) {
     Home("首页"),
     Sources("订阅"),
+    Log("日志"),
     Settings("设置"),
 }
 
 private fun AppTab.icon(): ImageVector = when (this) {
     AppTab.Home -> Icons.Outlined.Home
     AppTab.Sources -> Icons.Outlined.List
+    AppTab.Log -> Icons.Outlined.Article
     AppTab.Settings -> Icons.Outlined.Settings
 }
 
