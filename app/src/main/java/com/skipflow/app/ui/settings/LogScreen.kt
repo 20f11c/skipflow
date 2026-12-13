@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
 
 private const val PAGE_SIZE = 200
 private val LEVEL_LABELS = listOf("全部", "信息+", "警告+", "错误")
