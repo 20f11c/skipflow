@@ -141,7 +141,7 @@ jobs:
           capture-code: ${CAP_CODE}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
-              --title "续看 · 最新调试包" \
+              --title "SkipFlow · 最新调试包" \
               --notes "$BODY" \
               --prerelease
           else
@@ -178,7 +178,7 @@ jobs:
             gh release upload "$TAG" "$APK" --clobber
           else
             gh release create "$TAG" "$APK" \
-              --title "续看 $VER" \
+              --title "SkipFlow $VER" \
               --notes "$NOTES"
           fi
           echo "正式版下载：https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/app-release.apk"
