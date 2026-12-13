@@ -498,6 +498,7 @@ object RuleStore {
             any = anchor.textList("any"),
             regex = regexes,
             contains = anchor.textList("contains"),
+            exclude = anchor.textList("exclude"),
             maxPageTextLen = anchor.optInt("maxPageTextLen", -1),
             maxNodes = anchor.optInt("maxNodes", -1),
             maxWidthRatio = anchor.optDouble("maxWidthRatio", -1.0).toFloat(),

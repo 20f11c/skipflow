@@ -209,6 +209,11 @@ object RuleEngine {
         frameH: Int,
     ): Pair<DramaActionType, AccessibilityNodeInfo?>? {
         val action = actionTypeOf(spec.action) ?: return null
+
+        // 排除条件优先于一切判据：命中任一就整条不成立。
+        // 放在最前面是为了让语义最简单 —— 「这一页不是我要处理的那类页面」，
+        // 后面所有判据都不用再算。
+        if (spec.exclude.any { it.isNotBlank() && pageText.contains(it) }) return null
         val matched = when (spec.type) {
             "pageText" -> matchText(spec, regexes, pageText)
             "viewId" -> matchViewId(spec, nodes)
