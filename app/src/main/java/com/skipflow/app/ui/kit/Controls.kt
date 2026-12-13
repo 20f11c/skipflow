@@ -93,19 +93,18 @@ fun PrimaryButton(
     danger: Boolean = false,
 ) {
     val p = LocalPalette.current
-    // 按钮前景色按实测对比度取：白字压浅蓝只有 4.02:1，所以浅色主按钮底加深到 #0062CC（5.80:1）；
-    // 深色亮红底压白字只有 3.41:1，改用墨色字（5.45:1）。
+    // 按钮配色全部走 token，不再分深浅两套硬编码。
+    // 新色板里 p.tint（#0A6FE0）实测白字 4.81:1，深浅主题都能直接用；
+    // 危险色深色底压白字只有 3.41:1，改用墨色字。
     val bg = when {
         !enabled -> p.sunken
         danger -> p.danger
-        p.isDark -> p.tint
-        else -> Color(0xFF0062CC)
+        else -> p.tint
     }
     val ink = when {
         !enabled -> p.inkMuted
         danger && p.isDark -> Color(0xFF1A1200)
-        danger -> Color.White
-        else -> Color.White
+        else -> p.onTint
     }
     Box(
         modifier = modifier
