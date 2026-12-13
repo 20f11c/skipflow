@@ -14,13 +14,13 @@ plugins {
  */
 android {
     namespace = "com.xukan.capture"
-    compileSdk = 36
-    buildToolsVersion = "36.1.0"
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.xukan.capture"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 10
         versionName = "1.3.6"
     }

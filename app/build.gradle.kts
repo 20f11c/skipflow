@@ -45,13 +45,13 @@ val keystoreProps = Properties().apply {
 
 android {
     namespace = "com.xukan.app"
-    compileSdk = 36
-    buildToolsVersion = "36.1.0"
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.xukan.app"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
         // 默认用正式版版本；debug 版在下方 androidComponents 里覆盖成独立版本线。
         versionCode = RELEASE_VERSION_CODE
         versionName = RELEASE_VERSION_NAME

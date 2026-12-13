@@ -39,9 +39,9 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "使用 sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platforms;android-36" "platform-tools" >/dev/null
-          "$SDKMANAGER" --install "build-tools;36.1.0" >/dev/null 2>&1 || \
-            echo "build-tools 36.1.0 不可用，交给 Gradle 自动解析"
+          "$SDKMANAGER" --install "platforms;android-37" "platform-tools" >/dev/null
+          "$SDKMANAGER" --install "build-tools;37.0.0" >/dev/null 2>&1 || \
+            echo "build-tools 37.0.0 不可用，交给 Gradle 自动解析"
 
       - name: Decode CI keystore
         run: |
