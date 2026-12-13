@@ -21,8 +21,8 @@ plugins {
  * - dev 合并到 main 发布正式版 → RELEASE_VERSION_CODE +1，RELEASE_VERSION_NAME +0.0.1，
  *   并在 CHANGELOG.md 补对应版本段落
  */
-val RELEASE_VERSION_NAME = "1.0.22"
-val RELEASE_VERSION_CODE = 23
+val RELEASE_VERSION_NAME = "1.0.23"
+val RELEASE_VERSION_CODE = 43
 /**
  * 调试版版本线：干净的点分版本号，不带 debug 字样。
  *
