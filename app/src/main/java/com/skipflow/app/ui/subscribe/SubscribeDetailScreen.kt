@@ -109,7 +109,8 @@ fun SubscriptionDetailScreen(
             }
         }
 
-        SectionLabel("状态")
+        // 方案 §5.2「规则详情」第一组：基本信息（名称、包名、版本、来源）
+        SectionLabel("规则信息")
         Card {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(AppSpace.l),
@@ -158,7 +159,7 @@ fun SubscriptionDetailScreen(
         // 藏在「查看/编辑规则」里要点两层，不合适。
         val switches = pkg?.switches.orEmpty()
         if (switches.isNotEmpty()) {
-            SectionLabel("功能开关")
+            SectionLabel("行为开关")
             Card {
                 switches.forEachIndexed { index, sw ->
                     if (index > 0) Divider()
@@ -172,7 +173,8 @@ fun SubscriptionDetailScreen(
             }
         }
 
-        SectionLabel("设置")
+        // 方案 §5.2 第二组：行为开关（启用此源属于行为，不是更新策略）
+        SectionLabel("行为")
         Card {
             SwitchRow(
                 title = "启用此源",
@@ -180,17 +182,19 @@ fun SubscriptionDetailScreen(
                 checked = sub.enabled,
                 onCheckedChange = onToggle,
             )
-            Divider()
+        }
+
+        // 方案 §5.2 第三组：更新与缓存。
+        // 方案要求区分「检查更新」与「自动更新」，这里保持两个独立项。
+        SectionLabel("更新与缓存")
+        Card {
             SwitchRow(
                 title = "自动检查更新",
                 subtitle = "启动与手动刷新时顺带拉取",
                 checked = sub.autoUpdate,
                 onCheckedChange = onAutoUpdateChange,
             )
-        }
-
-        SectionLabel("操作")
-        Card {
+            Divider()
             ListRow(
                 title = "立即检查更新",
                 subtitle = "只比对版本，不会直接覆盖当前规则",
@@ -220,9 +224,11 @@ fun SubscriptionDetailScreen(
             )
         }
 
-        Card(modifier = Modifier.padding(top = AppSpace.xl)) {
+        // 方案 §5.2 第四组：高级信息（URL、包名等不常用信息）
+        SectionLabel("高级信息")
+        Card {
             ListRow(
-                title = "高级信息",
+                title = "详情",
                 subtitle = "版本 · 包名 · 签名",
                 value = if (advanced) "收起" else "展开",
                 showChevron = false,
