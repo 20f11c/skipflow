@@ -1,7 +1,7 @@
 # 项目审核报告
 
 审核时间：2026-12-13
-范围：`app/`（续看主 App）、`capture/`（采集器）、`rules/`（规则包）、CI、文档
+范围：`app/`（SkipFlow 主 App）、`capture/`（采集器）、`rules/`（规则包）、CI、文档
 
 代码规模：约 11,000 行 Kotlin，47 个源文件。
 
