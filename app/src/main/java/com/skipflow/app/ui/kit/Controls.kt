@@ -47,6 +47,7 @@ import com.skipflow.app.ui.theme.AppShape
 import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppType
 import com.skipflow.app.ui.theme.LocalPalette
+import androidx.compose.foundation.layout.Column
 
 /**
  * 开关。[checked] 只决定外观，语义与点击都在外层的 [SwitchRow] 上——

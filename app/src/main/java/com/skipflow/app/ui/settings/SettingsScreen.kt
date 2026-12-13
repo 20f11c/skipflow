@@ -40,6 +40,17 @@ import com.skipflow.app.ui.theme.AppType
 import com.skipflow.app.ui.theme.LocalPalette
 import com.skipflow.app.ui.theme.ThemeMode
 import com.skipflow.app.util.relativeTime
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.outlined.Brightness4
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 
 /** 设置页「已适配应用」一行的数据，来自规则包。 */
 data class AdaptedApp(
