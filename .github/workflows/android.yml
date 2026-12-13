@@ -40,7 +40,7 @@ jobs:
           echo "使用 sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           # runner 自带的 cmdline-tools 太旧，不认识 android-37
-          # （实测 "Failed to find package 'platforms;android-37'"）。
+          # （实测 "Failed to find package 'platforms;android-36'"）。
           # 升级 cmdline-tools 后 sdkmanager 会落到 latest-2 之类的目录，
           # 所以装完要重新扫描路径，不能写死 latest。
           "$SDKMANAGER" --install "cmdline-tools;latest" >/dev/null 2>&1 || true
@@ -48,8 +48,8 @@ jobs:
           SDKMANAGER="${SDKMANAGER:-$(command -v sdkmanager)}"
           echo "升级后使用 sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platforms;android-37" "platform-tools" >/dev/null
-          "$SDKMANAGER" --install "build-tools;37.0.0" >/dev/null 2>&1 || \
+          "$SDKMANAGER" --install "platforms;android-36" "platform-tools" >/dev/null
+          "$SDKMANAGER" --install "build-tools;36.1.0" >/dev/null 2>&1 || \
             echo "build-tools 37.0.0 不可用，交给 Gradle 自动解析"
 
       - name: Decode CI keystore

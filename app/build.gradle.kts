@@ -45,13 +45,13 @@ val keystoreProps = Properties().apply {
 
 android {
     namespace = "com.xukan.app"
-    compileSdk = 37
-    buildToolsVersion = "37.0.0"
+    compileSdk = 36
+    buildToolsVersion = "36.1.0"
 
     defaultConfig {
         applicationId = "com.xukan.app"
         minSdk = 24
-        targetSdk = 37
+        targetSdk = 36
         // 默认用正式版版本；debug 版在下方 androidComponents 里覆盖成独立版本线。
         versionCode = RELEASE_VERSION_CODE
         versionName = RELEASE_VERSION_NAME
@@ -162,10 +162,10 @@ androidComponents {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.18.0")
     implementation("androidx.activity:activity-compose:1.13.0")
 
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
