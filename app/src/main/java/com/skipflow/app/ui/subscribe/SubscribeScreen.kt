@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.skipflow.app.rules.RuleSubscription
+import com.skipflow.app.ui.components.rememberAppIcon
 import com.skipflow.app.ui.kit.Card
 import com.skipflow.app.ui.kit.Chevron
 import com.skipflow.app.ui.kit.CompactButton
@@ -162,6 +164,23 @@ private fun SourceRow(
             .padding(start = AppSpace.l, end = AppSpace.m, top = AppSpace.m, bottom = AppSpace.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // 方案 §5.2：列表项应包含「应用识别图标」。
+        // 官方源的 id 就是包名，直接用它取目标 App 图标；取不到返回 null 时
+        // 不占位（第三方源 id 是 URL，本来就没有图标）。
+        val density = LocalDensity.current
+        val iconPx = with(density) { 32.dp.roundToPx() }
+        val appIcon = if (sub.id.contains('.') && !sub.id.startsWith("http")) {
+            rememberAppIcon(sub.id, iconPx)
+        } else null
+        if (appIcon != null) {
+            Image(
+                bitmap = appIcon,
+                contentDescription = null,
+                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)),
+            )
+            Spacer(Modifier.width(AppSpace.m))
+        }
+
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = sub.name,
