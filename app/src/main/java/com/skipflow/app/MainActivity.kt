@@ -434,10 +434,15 @@ private fun RootApp(
                     )
                 },
                 totalToday = totalToday,
-                // 设计稿的「节省时间」：按每次跳过约 3 分钟估算，仅作展示口径
-                savedTimeText = run {
-                    val mins = totalToday * 3
-                    if (mins < 60) "${mins}分钟" else "${mins / 60}小时${mins % 60}分"
+                // 平均响应耗时（真实测量）。原来这里是「节省时间 = 次数 × 3 分钟」，
+                // 那个 3 分钟系数没有任何依据，属于编出来的数字。
+                avgLatencyText = run {
+                    val ms = StatsStore.averageLatencyMs(ctx)
+                    when {
+                        ms < 0 -> "暂无数据"
+                        ms < 1000 -> "${ms}ms"
+                        else -> String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
+                    }
                 },
                 weeklyBars = run {
                     val rows = StatsStore.rows(ctx)

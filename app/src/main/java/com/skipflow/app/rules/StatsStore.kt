@@ -26,6 +26,10 @@ object StatsStore {
     private const val LABEL_PREFIX = "l:"
     private const val WINDOW_DAYS = 7
 
+    /** 响应耗时累计：总和(ms) 与样本数，分开存才能算平均。 */
+    private const val LAT_SUM = "lat_sum"
+    private const val LAT_N = "lat_n"
+
     data class Row(val packageName: String, val label: String, val count: Int)
 
     private fun prefs(ctx: Context) =
@@ -45,6 +49,37 @@ object StatsStore {
             editor.apply()
             prune(p)
         }
+    }
+
+    /**
+     * 记一次「从识别到广告，到动作真正发出」的耗时。
+     *
+     * 为什么记这个：用户想知道自动化到底有多快。这个数字是**真实可测的**
+     * （起止都在本进程里），不像「节省时间」那样需要广告原本时长，
+     * 那个数据我们根本拿不到。
+     *
+     * 只统计执行成功的动作，失败的不该拉低平均值。
+     */
+    fun recordLatency(ctx: Context, ms: Long) {
+        if (ms <= 0 || ms > 60_000) return   // 异常值不记，避免拉偏平均
+        runCatching {
+            val p = prefs(ctx)
+            val sum = p.getLong(LAT_SUM, 0L) + ms
+            val n = p.getInt(LAT_N, 0) + 1
+            p.edit().putLong(LAT_SUM, sum).putInt(LAT_N, n).apply()
+        }
+    }
+
+    /** 平均响应耗时（毫秒）；没有样本时返回 -1。 */
+    fun averageLatencyMs(ctx: Context): Long = runCatching {
+        val p = prefs(ctx)
+        val n = p.getInt(LAT_N, 0)
+        if (n <= 0) -1L else p.getLong(LAT_SUM, 0L) / n
+    }.getOrDefault(-1L)
+
+    /** 清空统计时一并清掉耗时样本。 */
+    fun clearLatency(ctx: Context) {
+        runCatching { prefs(ctx).edit().remove(LAT_SUM).remove(LAT_N).apply() }
     }
 
     /** 最近 7 天（含今天），按次数降序；同名次数相同时按包名排序，避免每次刷新顺序抖动。 */

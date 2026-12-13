@@ -87,8 +87,8 @@ fun HomeScreen(
     statsFootnote: String,
     /** 今日总数（设计稿：已跳过广告 N 次）。 */
     totalToday: Int,
-    /** 节省时间文案（设计稿：「1小时12分」）。 */
-    savedTimeText: String,
+    /** 平均响应耗时文案（真实测量，不是估算）。 */
+    avgLatencyText: String,
     /** 柱状图数据 0..1。 */
     weeklyBars: List<Float>,
     /** 规则概览：方案 §5.1 第 4 项，显示已启用规则与状态。 */
@@ -190,10 +190,14 @@ fun HomeScreen(
                         }
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("节省时间", style = AppType.caption, color = p.inkMuted)
+                        // 这里原来显示「节省时间」，但那个数字是编的：
+                        // 节省时间需要知道广告原本多长，而绝大多数信息流广告
+                        // 读不到倒计时（实测 949 个快照只有 6 个带秒数，还都是
+                        // 「3s 后可上滑」的滑动锁）。换成真实可测的响应耗时。
+                        Text("平均响应", style = AppType.caption, color = p.inkMuted)
                         Spacer(Modifier.height(AppSpace.xs))
                         Text(
-                            text = savedTimeText,
+                            text = avgLatencyText,
                             style = AppType.heading,
                             color = p.ink,
                         )

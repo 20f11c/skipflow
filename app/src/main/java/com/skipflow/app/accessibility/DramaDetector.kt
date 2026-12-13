@@ -559,6 +559,16 @@ class DramaDetector(private val service: AccessibilityService) {
             if (action.reason == DramaRules.REASON_SPARSE_AD) sparseAdSinceAt = 0L
             if (ok) {
                 runCatching { StatsStore.bump(service, fgPkg, statLabelOf(fgPkg)) }
+                // 响应耗时：从规则首次判据命中到现在。只记成功的动作，
+                // 失败的不该拉低平均值。注意这个数**不是**「节省的时间」——
+                // 广告原本多长我们读不到，但「自动化多快」是能如实测量的。
+                val hitAt = RuleEngine.consumeFirstHitAt()
+                if (hitAt > 0L && now >= hitAt) {
+                    runCatching { StatsStore.recordLatency(service, now - hitAt) }
+                }
+            } else {
+                // 没执行成功就别留下陈旧的起点，否则下次会算出一个巨大的假耗时
+                RuleEngine.consumeFirstHitAt()
             }
 
             Log.i(TAG, "执行${if (ok) "成功" else "失败"}: ${action.type} (${action.reason})")

@@ -85,6 +85,22 @@ object RuleEngine {
     @Volatile
     private var pendingConfirmWait = 0L
 
+    /**
+     * 规则首次命中的时刻（uptimeMillis）。
+     *
+     * 用来算「识别到广告 → 动作发出」的真实耗时。起点放在**首次判据命中**，
+     * 不是动作执行前 —— 后者只能测出手势耗时（几毫秒），没有意义。
+     */
+    @Volatile
+    private var firstHitAt = 0L
+
+    /** 取出并清空首次命中时刻；没有则返回 0。 */
+    fun consumeFirstHitAt(): Long {
+        val v = firstHitAt
+        firstHitAt = 0L
+        return v
+    }
+
     /** 因 App 版本过低被跳过的规则 id，供诊断页展示。 */
     @Volatile
     var skippedByVersion: Set<String> = emptySet()
@@ -173,6 +189,8 @@ object RuleEngine {
             if (landscape && spec.action.startsWith("swipe")) continue
 
             val hit = evaluate(spec, rule.regexes, nodes, pageText, frameW, frameH) ?: continue
+            // 记下第一次判据命中的时刻，供检测器算响应耗时
+            if (firstHitAt == 0L) firstHitAt = SystemClock.uptimeMillis()
 
             // 护栏 5：持久确认。同一段文案必须连续存在够 confirmMs 才算数，
             // 用来吃掉「广告→正剧」那种只闪 400ms 的过渡帧。
