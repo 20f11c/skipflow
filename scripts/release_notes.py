@@ -41,5 +41,13 @@ if __name__ == "__main__":
     tag = sys.argv[1] if len(sys.argv) > 1 else ""
     notes = extract(tag)
     if not notes:
-        notes = f"正式版 {tag}。包名 com.skipflow.app，与调试版可共存。"
+        # 不要静默兜底。以前缺段落时会用一句固定文案发布，结果 release 详情页
+        # 完全没有「这版改了什么」—— 用户看到的是一句没信息量的话。
+        # 现在直接失败，让 CI 红掉，逼着补 CHANGELOG，发出去的正文才有内容。
+        sys.stderr.write(
+            f"错误：CHANGELOG.md 里找不到版本 {tag} 的段落。\n"
+            f"发布前必须在 CHANGELOG.md 写好该版本的「改了什么 / 新增了什么」，"
+            f"否则 release 详情页会缺发行说明。\n"
+        )
+        sys.exit(1)
     print(notes)
