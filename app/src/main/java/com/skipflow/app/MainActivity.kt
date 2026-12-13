@@ -398,7 +398,10 @@ private fun RootApp(
                 running = running,
                 headline = when {
                     !targetInstalled -> "无法运行"
-                    running -> "正在续播"
+                    // 「正在续播」不准确：这个 App 做的事包括续播和跳过广告，
+                    // 状态是「服务在工作」而不是「正在续播某部剧」。
+                    // 设计稿用的也是「正在运行」。
+                    running -> "正在运行"
                     else -> "已暂停"
                 },
                 subtitle = when {
@@ -451,8 +454,10 @@ private fun RootApp(
                 },
                 statsFootnote = buildString {
                     append("今日 $totalToday 次")
+                    // 原来写的是「上次续播」—— 不准确：StatsStore.lastAt 记录的是
+                    // **任意动作**的最后时间，跳过广告也算，不只是续播。
                     if (lastAt > 0) {
-                        append(" · 上次续播 ${relativeTime(lastAt)}")
+                        append(" · 上次动作 ${relativeTime(lastAt)}")
                     }
                 },
                 ruleSummary = if (enabledCount > 0) "$enabledCount 个规则源生效" else "没有启用的规则源",
