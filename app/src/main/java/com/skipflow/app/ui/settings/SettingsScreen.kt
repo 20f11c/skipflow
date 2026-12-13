@@ -79,10 +79,6 @@ data class AdaptedApp(
 fun SettingsScreen(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
-    devLogEnabled: Boolean,
-    logCount: Long,
-    onDevLogToggle: (Boolean) -> Unit,
-    onOpenLog: () -> Unit,
     onOpenRules: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onCheckUpdate: () -> Unit,
@@ -169,23 +165,6 @@ fun SettingsScreen(
                 subtitle = "在订阅页检查各规则源",
                 value = "${adaptedApps.size} 个应用",
                 onClick = onOpenRules,
-            )
-        }
-
-        // —— 日志 ——
-        SectionLabel("日志")
-        Card {
-            ListRow(
-                title = "运行日志",
-                value = if (logCount > 0) "$logCount 条" else null,
-                onClick = onOpenLog,
-            )
-            Divider()
-            SwitchRow(
-                title = "记录运行日志",
-                subtitle = "写入本机 SQLite，重启不丢",
-                checked = devLogEnabled,
-                onCheckedChange = onDevLogToggle,
             )
         }
 

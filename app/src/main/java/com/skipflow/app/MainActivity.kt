@@ -556,13 +556,6 @@ private fun RootApp(
             route == ROUTE_SETTINGS -> SettingsScreen(
                 themeMode = themeMode,
                 onThemeModeChange = onThemeModeChange,
-                devLogEnabled = devLogEnabled,
-                logCount = logCount,
-                onDevLogToggle = { on ->
-                    DevLog.setEnabled(ctx, on)
-                    devLogEnabled = on
-                },
-                onOpenLog = { push(ROUTE_LOG) },
                 onOpenRules = { push(ROUTE_SOURCES) },
                 onOpenDiagnostics = { push(ROUTE_DIAG) },
                 onCheckUpdate = {
@@ -684,7 +677,6 @@ private fun RootApp(
                     DevLog.clear()
                     toast(ctx, "运行日志已清空")
                 },
-                onBack = { pop() },
                 bottomInset = bottomInset,
             )
 
