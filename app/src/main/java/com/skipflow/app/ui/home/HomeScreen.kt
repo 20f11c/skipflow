@@ -81,7 +81,7 @@ fun HomeScreen(
     bottomInset: Dp,
 ) {
     val p = LocalPalette.current
-    Screen(title = "续看", bottomInset = bottomInset) {
+    Screen(title = "SkipFlow", bottomInset = bottomInset) {
         Spacer(Modifier.height(AppSpace.xs))
 
         // —— 运行状态：全屏唯一的品牌色面 ——

@@ -162,7 +162,7 @@ object DevLog {
         val dbRows = rowCount()
         val list = if (dbRows > 0) query(limit = EXPORT_LIMIT) else snapshot()
         return buildString {
-            appendLine("续看 开发者日志")
+            appendLine("SkipFlow 开发者日志")
             appendLine("版本: ${
                 runCatching {
                     val pi = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -200,7 +200,7 @@ object DevLog {
     fun shareText(context: Context, text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "续看开发者日志")
+            putExtra(Intent.EXTRA_SUBJECT, "SkipFlow 开发者日志")
             putExtra(Intent.EXTRA_TEXT, text)
         }
         val chooser = Intent.createChooser(send, "分享开发者日志")
