@@ -270,6 +270,11 @@ private fun RootApp(
     val bottomInset = 56.dp + navInset + 8.dp
 
     val statsRows = remember(tick, statsTick) { StatsStore.rows(ctx) }
+    // 最近活动 = 最近日志（方案 §5.1 第 5 项）。只取信息级以上，避免被调试日志淹没。
+    val recentLogLines = remember(tick) {
+        DevLog.query(limit = 3, minLevel = 'I')
+            .map { "${relativeTime(it.at)} · ${it.message.take(28)}" }
+    }
     val totalToday = remember(tick, statsTick) { StatsStore.totalToday(ctx) }
     val lastAt = remember(tick, statsTick) { StatsStore.lastAt(ctx) }
 
@@ -436,7 +441,7 @@ private fun RootApp(
                 ruleStatus = subscriptions.firstOrNull()?.let { sub ->
                     "最近检查 ${relativeTime(sub.lastCheckedAt)}"
                 } ?: "去订阅页添加规则",
-                recentActivity = StatsStore.rows(ctx).map { "${it.label} · ${it.count} 次" },
+                recentActivity = recentLogLines,
                 onOpenSources = { push(ROUTE_SOURCES) },
                 onOpenLog = { push(ROUTE_LOG) },
                 actionLabel = when {
