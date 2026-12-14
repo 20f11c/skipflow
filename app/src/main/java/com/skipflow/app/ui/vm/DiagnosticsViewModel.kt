@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
  */
 class DiagnosticsViewModel(app: Application) : AndroidViewModel(app) {
 
-    var state by mutableStateOf(readAccessibilityState())
+    var state by mutableStateOf(initialState(app))
         private set
 
     var scanning by mutableStateOf(false)
@@ -92,6 +92,13 @@ class DiagnosticsViewModel(app: Application) : AndroidViewModel(app) {
             foreground = A11yState.foregroundPackage,
             nodeCount = A11yState.lastNodeCount,
             lastText = A11yState.lastText,
+        )
+
+        /** 进入诊断页的第一帧就显示真实权限状态（与旧实现首次组合时查询一致）。 */
+        fun initialState(app: Application): DiagState = readAccessibilityState().copy(
+            enabledInSettings = AutoPlayAccessibilityService.isEnabledInSettings(app),
+            batteryOk = isIgnoringBattery(app),
+            notificationsOk = areNotificationsEnabled(app),
         )
     }
 }

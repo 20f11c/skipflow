@@ -77,7 +77,6 @@ class DramaDetector(private val service: AccessibilityService) {
     // ---- 检测循环自己的状态 ----
     private var lastReportLogAt = 0L
     private var lastConfirmLogAt = 0L
-    private var lastOrangeProbeAt = 0L
     private var lastCountedOrangeSeq = 0L
     private var orangeHitCount = 0
     private var orangeRetryPending = false

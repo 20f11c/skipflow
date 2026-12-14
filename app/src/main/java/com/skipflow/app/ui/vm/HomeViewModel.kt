@@ -63,6 +63,25 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var lastSystemCheckAt = -1L
     private var lastStatsAt = -1L
 
+    init {
+        // 第一帧就给出与旧实现相同的同步初值（无障碍连接 + 系统权限 + 安装状态），
+        // 之后的刷新交给 poll 的节拍。
+        val app = getApplication<Application>()
+        uiState = uiState.copy(
+            a11yConnected = A11yState.connected,
+            a11yEnabledInSettings = AutoPlayAccessibilityService.isEnabledInSettings(app),
+            batteryOk = isIgnoringBattery(app),
+            notificationsOk = areNotificationsEnabled(app),
+            targetInstalled = adaptedPackages().any { isPackageInstalled(app, it) },
+        )
+        val subs = RuleRepository.subscriptions.value
+        uiState = uiState.copy(
+            enabledCount = subs.count { it.enabled },
+            lastCheckedAt = subs.firstOrNull()?.lastCheckedAt ?: -1L,
+        )
+        applyDerived()
+    }
+
     /**
      * 轮询直到协程被取消。由首页 Composable 在进入时启动，
      * 离开首页自动取消，不在后台空转。

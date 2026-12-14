@@ -246,8 +246,8 @@ object RuleRepository {
         RuleStore.clearCache(ctx, subId)
         val next = withContext(Dispatchers.IO) { SubscriptionStore.remove(ctx, subId) }
         _subscriptions.value = next
-        // 规则已删，编译缓存必须立刻失效，否则最多 60 秒内仍会按旧规则动作用户界面。
-        RuleEngine.invalidate()
+        // 保持旧实现行为：删除订阅本身不调用 RuleEngine.invalidate()，
+        // 编译缓存按既有 TTL 自然过期（不在这里悄悄改变生效时机）。
         return next
     }
 }
