@@ -129,13 +129,16 @@ fun RootApp(
                 onBack = { nav.pop() },
             )
 
-            route.startsWith(Routes.DETAIL_PREFIX) -> SubscriptionDetailRoute(
-                subId = route.removePrefix(Routes.DETAIL_PREFIX),
-                bottomInset = bottomInset,
-                onBack = { nav.pop() },
-                onViewRules = { id -> nav.push(Routes.RULES_PREFIX + id) },
-                onRemoved = { nav.navigateTo(Routes.SOURCES) },
-            )
+            route.startsWith(Routes.DETAIL_PREFIX) -> {
+                val detailId = route.removePrefix(Routes.DETAIL_PREFIX)
+                SubscriptionDetailRoute(
+                    subId = detailId,
+                    bottomInset = bottomInset,
+                    onBack = { nav.pop() },
+                    onViewRules = { nav.push(Routes.RULES_PREFIX + detailId) },
+                    onRemoved = { nav.navigateTo(Routes.SOURCES) },
+                )
+            }
         }
 
         // 更新下载进度：浮在底栏正上方，任何页面都能看到

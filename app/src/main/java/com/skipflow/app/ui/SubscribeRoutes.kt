@@ -2,10 +2,11 @@ package com.skipflow.app.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.skipflow.app.ui.components.AppIcons
 import com.skipflow.app.ui.settings.AdaptedApp
@@ -31,10 +32,10 @@ fun SubscribeRoute(
     onOpenDetail: (String) -> Unit,
     vm: SubscriptionViewModel = viewModel(),
 ) {
-    val subscriptions by vm.subscriptions.collectAsStateWithLifecycle()
-    val packages by vm.packages.collectAsStateWithLifecycle()
-    val pendingUpdates by vm.pendingUpdates.collectAsStateWithLifecycle()
-    val checkingAll by vm.checkingAll.collectAsStateWithLifecycle()
+    val subscriptions by vm.subscriptions.collectAsState()
+    val packages by vm.packages.collectAsState()
+    val pendingUpdates by vm.pendingUpdates.collectAsState()
+    val checkingAll by vm.checkingAll.collectAsState()
     // 开关状态在 switchVersion 变化后重新读取（与旧实现一致）。
     val switchStates = remember(subscriptions, vm.switchVersion, packages) {
         subscriptions.associate { sub -> sub.id to vm.switchStates(sub.id) }
@@ -68,10 +69,10 @@ fun SubscriptionDetailRoute(
     onRemoved: () -> Unit,
     vm: SubscriptionViewModel = viewModel(),
 ) {
-    val subscriptions by vm.subscriptions.collectAsStateWithLifecycle()
-    val packages by vm.packages.collectAsStateWithLifecycle()
-    val pendingUpdates by vm.pendingUpdates.collectAsStateWithLifecycle()
-    val checkingOne by vm.checkingOne.collectAsStateWithLifecycle()
+    val subscriptions by vm.subscriptions.collectAsState()
+    val packages by vm.packages.collectAsState()
+    val pendingUpdates by vm.pendingUpdates.collectAsState()
+    val checkingOne by vm.checkingOne.collectAsState()
 
     val sub = subscriptions.firstOrNull { it.id == subId }
     if (sub == null) {
@@ -113,8 +114,8 @@ fun RulesRoute(
     onBack: () -> Unit,
     vm: SubscriptionViewModel = viewModel(),
 ) {
-    val subscriptions by vm.subscriptions.collectAsStateWithLifecycle()
-    val packages by vm.packages.collectAsStateWithLifecycle()
+    val subscriptions by vm.subscriptions.collectAsState()
+    val packages by vm.packages.collectAsState()
     val sub = subscriptions.firstOrNull { it.id == subId }
     if (sub == null) {
         LaunchedEffect(subId) { onBack() }
@@ -150,7 +151,7 @@ fun SettingsRoute(
     vm: SubscriptionViewModel = viewModel(),
 ) {
     val ctx = LocalContext.current
-    val packages by vm.packages.collectAsStateWithLifecycle()
+    val packages by vm.packages.collectAsState()
     val adaptedApps = remember(packages) {
         packages.values.filterNotNull()
             .filter { it.packageName.isNotBlank() }
