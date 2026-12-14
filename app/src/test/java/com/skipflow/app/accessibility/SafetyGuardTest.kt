@@ -1,6 +1,5 @@
 package com.skipflow.app.accessibility
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -36,16 +35,15 @@ class SafetyGuardTest {
         g.onActionStarted(now = 1_000L, reason = "广告容器")
         var now = 1_000L
         var lastGap: Long? = null
-        repeat(SafetyGuard.AD_SWIPE_MAX_ATTEMPTS - 1) {
+        repeat(SafetyGuard.AD_SWIPE_MAX_ATTEMPTS) {
             now += 800L
             // 链式重试：跳过冷却也能放行（间隔够 700ms）
             assertTrue(g.canAct(now, isAdSwipe = true))
             g.onActionStarted(now, reason = "广告容器")
             lastGap = g.onAdSwipePerformed(now)
         }
-        // 达到次数上限后不再返回补扫间隔
+        // 达到次数上限（30 次）后不再返回补扫间隔
         assertNull(lastGap)
-        assertEquals(0, lastGap ?: 0)
     }
 
     @Test
