@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                 RootApp(
                     initialExtra = intent?.getStringExtra(EXTRA_SCREEN),
                     themeMode = themeMode,
-                    onThemeModeChange = { mode -> appVm.setThemeMode(mode) },
+                    onThemeModeChange = { mode -> appVm.onThemeModeChange(mode) },
                     appVm = appVm,
                 )
             }

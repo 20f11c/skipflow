@@ -49,7 +49,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 外观切换：落盘并立即重组。只重建 Compose，不碰无障碍服务。 */
-    fun setThemeMode(mode: ThemeMode) {
+    fun onThemeModeChange(mode: ThemeMode) {
         saveThemeMode(getApplication<Application>(), mode)
         themeMode = mode
     }

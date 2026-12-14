@@ -75,7 +75,7 @@ class LogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    fun setKeyword(value: String) {
+    fun onKeywordChange(value: String) {
         keyword = value
         limit = PAGE_SIZE
         reloadLater()

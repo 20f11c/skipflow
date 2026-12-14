@@ -51,7 +51,7 @@ fun LogRoute(
         limit = vm.limit,
         maxAgeDays = com.skipflow.app.log.LogDb.MAX_AGE_DAYS,
         levelLabels = LogViewModel.LEVEL_LABELS,
-        onKeywordChange = { vm.setKeyword(it) },
+        onKeywordChange = { vm.onKeywordChange(it) },
         onLevelChange = { vm.setLevel(it) },
         onLoadMore = { vm.loadMore() },
         onToggle = { vm.setEnabled(it) },
