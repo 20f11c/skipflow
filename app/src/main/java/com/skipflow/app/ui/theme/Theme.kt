@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import com.skipflow.app.AppSettings
+import com.skipflow.app.data.SettingsRepository
 
 /**
  * 外观模式。
@@ -21,7 +21,7 @@ enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
 /** 默认跟随系统：用户没表态时，尊重系统设置比自己替他决定更合理。 */
 fun currentThemeMode(ctx: android.content.Context): ThemeMode =
-    when (AppSettings.darkModeOverride(ctx)) {
+    when (SettingsRepository.darkModeOverride(ctx)) {
         1 -> ThemeMode.LIGHT
         2 -> ThemeMode.DARK
         else -> ThemeMode.SYSTEM
@@ -35,7 +35,7 @@ fun currentThemeMode(ctx: android.content.Context): ThemeMode =
  * 直接用 ordinal 会导致「选深色变浅色」。这里显式映射。
  */
 fun saveThemeMode(ctx: android.content.Context, mode: ThemeMode) {
-    AppSettings.setDarkModeOverride(
+    SettingsRepository.setDarkModeOverride(
         ctx,
         when (mode) {
             ThemeMode.SYSTEM -> 0

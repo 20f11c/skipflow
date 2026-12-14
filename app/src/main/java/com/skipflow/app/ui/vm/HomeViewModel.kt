@@ -9,6 +9,8 @@ import com.skipflow.app.accessibility.A11yState
 import com.skipflow.app.accessibility.AutoPlayAccessibilityService
 import com.skipflow.app.data.RuleRepository
 import com.skipflow.app.rules.StatsStore
+import com.skipflow.app.data.StatsRepository
+import com.skipflow.app.data.LogRepository
 import com.skipflow.app.util.areNotificationsEnabled
 import com.skipflow.app.util.isIgnoringBattery
 import com.skipflow.app.util.isPackageInstalled
@@ -120,15 +122,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun refreshStats(ctx: Application) {
         val snapshot = withContext(Dispatchers.IO) {
-            val rows = StatsStore.rows(ctx)
+            val stats = StatsRepository.snapshot(ctx).getOrNull() ?: StatsRepository.Snapshot(
+                rows = emptyList(), totalToday = 0, averageLatencyMs = -1L, lastActionAt = 0L,
+            )
+            val rows = stats.rows
             val max = (rows.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
             StatsSnapshot(
                 rows = rows,
-                totalToday = StatsStore.totalToday(ctx),
-                averageLatencyMs = StatsStore.averageLatencyMs(ctx),
+                totalToday = stats.totalToday,
+                averageLatencyMs = stats.averageLatencyMs,
                 bars = rows.take(7).map { it.count.toFloat() / max },
-                lastAt = StatsStore.lastAt(ctx),
-                recent = com.skipflow.app.DevLog.query(limit = 3, minLevel = 'I')
+                lastAt = stats.lastActionAt,
+                recent = LogRepository.recent(ctx, limit = 3, minLevel = 'I')
                     .map { "${relativeTime(it.at)} · ${it.message.take(28)}" },
             )
         }

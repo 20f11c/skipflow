@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.skipflow.app.DevLog
+import com.skipflow.app.data.LogRepository
 import com.skipflow.app.util.copyToClipboard
 import com.skipflow.app.util.toast
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
 class LogViewModel(app: Application) : AndroidViewModel(app) {
 
     data class UiState(
-        val entries: List<DevLog.Entry> = emptyList(),
+        val entries: List<LogRepository.Entry> = emptyList(),
         val total: Long = 0L,
         val bytes: Long = 0L,
         val enabled: Boolean = false,
@@ -60,11 +60,12 @@ class LogViewModel(app: Application) : AndroidViewModel(app) {
         val kw = keyword.ifBlank { null }
         val lim = limit
         val snapshot = withContext(Dispatchers.IO) {
+            val page = LogRepository.page(app, limit = lim, minLevel = filter, keyword = kw)
             UiState(
-                entries = DevLog.query(limit = lim, minLevel = filter, keyword = kw),
-                total = DevLog.rowCount(filter, kw),
-                bytes = DevLog.dbBytes(),
-                enabled = DevLog.isEnabled(app),
+                entries = page.entries,
+                total = page.total,
+                bytes = page.bytes,
+                enabled = LogRepository.isEnabled(app),
             )
         }
         uiState = snapshot
@@ -94,7 +95,7 @@ class LogViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setEnabled(on: Boolean) {
         val app = getApplication<Application>()
-        DevLog.setEnabled(app, on)
+        LogRepository.setEnabled(app, on)
         uiState = uiState.copy(enabled = on)
         reloadLater()
     }
@@ -102,7 +103,7 @@ class LogViewModel(app: Application) : AndroidViewModel(app) {
     fun copy() {
         val app = getApplication<Application>()
         viewModelScope.launch {
-            val text = withContext(Dispatchers.IO) { DevLog.exportText(app) }
+            val text = withContext(Dispatchers.IO) { LogRepository.exportText(app) }
             copyToClipboard(app, text)
             toast(app, "运行日志已复制")
         }
@@ -111,14 +112,14 @@ class LogViewModel(app: Application) : AndroidViewModel(app) {
     fun share() {
         val app = getApplication<Application>()
         viewModelScope.launch {
-            val text = withContext(Dispatchers.IO) { DevLog.exportText(app) }
-            DevLog.shareText(app, text)
+            val text = withContext(Dispatchers.IO) { LogRepository.exportText(app) }
+            LogRepository.shareText(app, text)
         }
     }
 
     fun clear() {
         val app = getApplication<Application>()
-        DevLog.clear()
+        LogRepository.clear()
         toast(app, "运行日志已清空")
         reloadLater()
     }

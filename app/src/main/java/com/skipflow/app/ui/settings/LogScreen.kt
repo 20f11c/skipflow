@@ -30,7 +30,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.skipflow.app.DevLog
+import com.skipflow.app.data.LogRepository
 import com.skipflow.app.ui.kit.Card
 import com.skipflow.app.ui.kit.ConfirmDialog
 import com.skipflow.app.ui.kit.Divider
@@ -61,7 +61,7 @@ import androidx.compose.ui.draw.clip
 fun LogScreen(
     enabled: Boolean,
     /** 当前筛选与分页下的日志（由 LogViewModel 查库后传入）。 */
-    entries: List<DevLog.Entry>,
+    entries: List<LogRepository.Entry>,
     total: Long,
     bytes: Long,
     keyword: String,
@@ -269,7 +269,7 @@ private fun formatBytes(bytes: Long): String = when {
  */
 @Composable
 private fun TimelineRow(
-    entry: DevLog.Entry,
+    entry: LogRepository.Entry,
     palette: com.skipflow.app.ui.theme.Palette,
 ) {
     val iconColor = when (entry.level) {

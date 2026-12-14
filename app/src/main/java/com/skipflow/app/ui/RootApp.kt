@@ -29,7 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.skipflow.app.AppSettings
+import com.skipflow.app.data.SettingsRepository
 import com.skipflow.app.ui.home.HomeRoute
 import com.skipflow.app.updater.Updater
 import com.skipflow.app.ui.kit.BottomNav
@@ -106,7 +106,7 @@ fun RootApp(
                 onOpenDiagnostics = { nav.push(Routes.DIAG) },
                 onOpenReward = { rewardVisible = true },
                 onResetDefaults = {
-                    AppSettings.setA11yMode(ctx, true)
+                    SettingsRepository.setA11yMode(ctx, true)
                     toast(ctx, "已恢复默认设置")
                 },
                 checkingUpdate = appVm.checkingUpdate,
