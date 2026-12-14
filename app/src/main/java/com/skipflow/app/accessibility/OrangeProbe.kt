@@ -1,7 +1,8 @@
 // 横屏橙色按钮探测（截图路径）—— 从 DramaDetector 分离。
-// 注意：本文件使用 AccessibilityService.takeScreenshot + Bitmap 做颜色统计，
-// 属于任务书中「不得引入截图/视觉识别」约束需要评审的既有实现；本次只做职责分离，
-// 未改变算法与阈值。是否移除需用户拍板（见交付说明中的问题清单）。
+//
+// 这是既有功能，经用户确认「保留」：仅用于红果横屏、页面无播放控件、规则未命中时
+// 的「橙色按钮」广告判定（API 30+）；竖屏广告与片尾续播完全不使用截图。
+// 本次重构只做职责分离，算法、阈值与触发条件均未改变。
 package com.skipflow.app.accessibility
 
 import android.accessibilityservice.AccessibilityService
