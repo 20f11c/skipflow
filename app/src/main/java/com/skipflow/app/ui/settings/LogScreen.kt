@@ -31,7 +31,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.skipflow.app.DevLog
-import com.skipflow.app.log.LogDb
 import com.skipflow.app.ui.kit.Card
 import com.skipflow.app.ui.kit.ConfirmDialog
 import com.skipflow.app.ui.kit.Divider
@@ -43,9 +42,6 @@ import com.skipflow.app.ui.kit.SwitchRow
 import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppType
 import com.skipflow.app.ui.theme.LocalPalette
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,10 +50,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
-
-private const val PAGE_SIZE = 200
-private val LEVEL_LABELS = listOf("全部", "信息+", "警告+", "错误")
-private val LEVEL_VALUES = listOf<Char?>(null, 'I', 'W', 'E')
 
 /**
  * 运行日志。
@@ -68,6 +60,18 @@ private val LEVEL_VALUES = listOf<Char?>(null, 'I', 'W', 'E')
 @Composable
 fun LogScreen(
     enabled: Boolean,
+    /** 当前筛选与分页下的日志（由 LogViewModel 查库后传入）。 */
+    entries: List<DevLog.Entry>,
+    total: Long,
+    bytes: Long,
+    keyword: String,
+    levelIndex: Int,
+    limit: Int,
+    maxAgeDays: Int,
+    levelLabels: List<String>,
+    onKeywordChange: (String) -> Unit,
+    onLevelChange: (Int) -> Unit,
+    onLoadMore: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit,
@@ -77,26 +81,7 @@ fun LogScreen(
 ) {
     val p = LocalPalette.current
     val listState = rememberLazyListState()
-
-    var keyword by remember { mutableStateOf("") }
-    var levelIndex by remember { mutableStateOf(0) }
-    var limit by remember { mutableStateOf(PAGE_SIZE) }
-    var entries by remember { mutableStateOf(listOf<DevLog.Entry>()) }
-    var total by remember { mutableLongStateOf(0L) }
-    var bytes by remember { mutableLongStateOf(0L) }
     var confirmClear by remember { mutableStateOf(false) }
-
-    LaunchedEffect(enabled, keyword, levelIndex, limit) {
-        while (true) {
-            val filter = LEVEL_VALUES[levelIndex]
-            entries = withContext(Dispatchers.IO) {
-                DevLog.query(limit = limit, minLevel = filter, keyword = keyword)
-            }
-            total = withContext(Dispatchers.IO) { DevLog.rowCount(filter, keyword) }
-            bytes = DevLog.dbBytes()
-            delay(1_500)
-        }
-    }
 
     // 日志是二级页面：从首页「最近活动 → 查看全部」进入，所以需要返回按钮。
     // 普通用户不会主动看日志，单独占一级 tab 会挤压日常入口。
@@ -138,7 +123,7 @@ fun LogScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = "留 ${LogDb.MAX_AGE_DAYS} 天",
+                        text = "留 $maxAgeDays 天",
                         style = AppType.caption,
                         color = p.inkMuted,
                     )
@@ -149,22 +134,16 @@ fun LogScreen(
             Column(modifier = Modifier.padding(horizontal = AppSpace.l)) {
                 Field(
                     value = keyword,
-                    onValueChange = {
-                        keyword = it
-                        limit = PAGE_SIZE
-                    },
+                    onValueChange = { onKeywordChange(it) },
                     placeholder = "搜索 tag 或日志内容",
                     imeAction = ImeAction.Search,
                 )
             }
             Spacer(Modifier.height(AppSpace.s))
             SegmentedControl(
-                options = LEVEL_LABELS,
+                options = levelLabels,
                 selectedIndex = levelIndex,
-                onSelect = {
-                    levelIndex = it
-                    limit = PAGE_SIZE
-                },
+                onSelect = { onLevelChange(it) },
             )
 
             SectionLabel(
@@ -205,7 +184,7 @@ fun LogScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { limit += PAGE_SIZE }
+                                        .clickable { onLoadMore() }
                                         .padding(vertical = AppSpace.m),
                                     contentAlignment = Alignment.Center,
                                 ) {

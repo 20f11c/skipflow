@@ -18,25 +18,19 @@ object RuleOverrideStore {
     private const val PREFS = "sd_rule_overrides"
     private const val KEY = "overrides"
 
-    /** 被覆盖的判据字段：只开放关键词，避免用户改坏动作类型。 */
-    data class Override(
-        val any: List<String> = emptyList(),
-        val regex: List<String> = emptyList(),
-        val note: String = "",
-    )
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** 取某订阅的全部覆盖：ruleId → Override。 */
-    fun load(ctx: Context, subId: String): Map<String, Override> {
+    fun load(ctx: Context, subId: String): Map<String, RuleOverride> {
         val root = runCatching { JSONObject(prefs(ctx).getString(KEY, "{}")!!) }
             .getOrElse { return emptyMap() }
         val obj = root.optJSONObject(subId) ?: return emptyMap()
-        val out = mutableMapOf<String, Override>()
+        val out = mutableMapOf<String, RuleOverride>()
         for (key in obj.keys()) {
             val item = obj.optJSONObject(key) ?: continue
-            out[key] = Override(
+            out[key] = RuleOverride(
                 any = stringList(item.optJSONArray("any")),
                 regex = stringList(item.optJSONArray("regex")),
                 note = item.optString("note", ""),
@@ -45,7 +39,7 @@ object RuleOverrideStore {
         return out
     }
 
-    fun save(ctx: Context, subId: String, overrides: Map<String, Override>) {
+    fun save(ctx: Context, subId: String, overrides: Map<String, RuleOverride>) {
         val root = runCatching { JSONObject(prefs(ctx).getString(KEY, "{}")!!) }
             .getOrElse { JSONObject() }
         if (overrides.isEmpty()) {

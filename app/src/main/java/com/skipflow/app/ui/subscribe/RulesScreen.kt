@@ -19,7 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.skipflow.app.rules.RuleOverrideStore
+import com.skipflow.app.rules.RuleOverride
 import com.skipflow.app.rules.RulePackage
 import com.skipflow.app.rules.RuleSpec
 import com.skipflow.app.ui.kit.Card
@@ -44,7 +44,7 @@ import com.skipflow.app.ui.theme.LocalPalette
 fun RulesScreen(
     subName: String,
     pkg: RulePackage?,
-    overrides: Map<String, RuleOverrideStore.Override>,
+    overrides: Map<String, RuleOverride>,
     onBack: () -> Unit,
     onSave: (ruleId: String, anyWords: List<String>, regexWords: List<String>) -> Unit,
     onResetAll: () -> Unit,
@@ -104,7 +104,7 @@ fun RulesScreen(
 @Composable
 private fun RuleEditor(
     rule: RuleSpec,
-    override: RuleOverrideStore.Override?,
+    override: RuleOverride?,
     onSave: (ruleId: String, anyWords: List<String>, regexWords: List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
