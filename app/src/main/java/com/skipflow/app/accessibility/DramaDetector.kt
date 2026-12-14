@@ -85,7 +85,15 @@ class DramaDetector(private val service: AccessibilityService) {
          * 2000 是很宽松的上限：正常页面根本到不了，
          * 只有异常页面会被截断，而那种页面前置条件本来也会把它排除掉。
          */
-        private const val MAX_SCAN_NODES = 2_000
+        /**
+         * 单帧最多遍历多少个节点。
+         *
+         * 实测 991 帧抖音快照：中位数 151、90 分位 165、最大 171。
+         * 原来设 2000，是实测最大值的 12 倍 —— 等于对店铺商品页这种
+         * 「节点爆炸」的页面没有实际约束，一次扫描能拖十几毫秒。
+         * 现在设 400，仍有 2.3 倍余量，但能真正挡住异常页面。
+         */
+        private const val MAX_SCAN_NODES = 400
         /** 穿山甲广告冷却时间 */
         private const val PANGLE_AD_COOLDOWN_MS = 6_000L
         

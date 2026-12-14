@@ -205,17 +205,27 @@ private fun RootApp(
     var statsTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(1000)
+            delay(1_000)
             tick++
+        }
+    }
+    // 系统权限查询（无障碍是否启用、电池优化、通知）走 Binder，开销比读内存大得多。
+    // 每秒查一遍毫无必要 —— 这些状态几秒内不会变。单独用 5 秒的慢节拍。
+    var slowTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            slowTick++
         }
     }
 
     val a11yConnected = remember(tick) { A11yState.connected }
-    val a11yEnabledInSettings = remember(tick) {
+    // 这三个都走系统服务（Binder 往返），用 5 秒节拍而不是每秒
+    val a11yEnabledInSettings = remember(slowTick) {
         AutoPlayAccessibilityService.isEnabledInSettings(ctx)
     }
-    val batteryOk = remember(tick) { isIgnoringBattery(ctx) }
-    val notificationsOk = remember(tick) {
+    val batteryOk = remember(slowTick) { isIgnoringBattery(ctx) }
+    val notificationsOk = remember(slowTick) {
         NotificationManagerCompat.from(ctx).areNotificationsEnabled()
     }
     var subscriptions by remember { mutableStateOf<List<RuleSubscription>>(emptyList()) }
@@ -273,8 +283,11 @@ private fun RootApp(
 
     val statsRows = remember(tick, statsTick) { StatsStore.rows(ctx) }
     // 最近活动 = 最近日志（方案 §5.1 第 5 项）。只取信息级以上，避免被调试日志淹没。
-    val recentLogLines = remember(tick) {
-        DevLog.query(limit = 3, minLevel = 'I')
+    // 首页「最近活动」：原来每秒查一次 SQLite。改成跟着 2 秒的 statsTick 走，
+    // 而且只在首页才需要 —— 其它页面白查。
+    val recentLogLines = remember(statsTick, route) {
+        if (route != ROUTE_HOME) emptyList()
+        else DevLog.query(limit = 3, minLevel = 'I')
             .map { "${relativeTime(it.at)} · ${it.message.take(28)}" }
     }
     val totalToday = remember(tick, statsTick) { StatsStore.totalToday(ctx) }
