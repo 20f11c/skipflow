@@ -231,6 +231,16 @@ object RuleEngine {
     }
 
     /** 规则 id → 动作原因文案。片尾与稀疏树沿用内置常量，让检测器走同一套补扫逻辑。 */
+    /**
+     * 给日志看的原因文本。
+     *
+     * **不能用 spec.note** —— 那是规则作者写的设计说明，动辄三四百字
+     * （抖音几条规则分别是 429/404/371/341 字）。把它塞进运行日志会让
+     * 每条命中记录变成一个滚动的小作文，真正需要看的「命中了哪条规则、
+     * 做了什么动作」反而找不到了。完整说明留在规则详情页，那里才是读它的地方。
+     *
+     * 内置规则用预定义短语，第三方规则用 id（简短且唯一，能反查）。
+     */
     private fun reasonOf(spec: RuleSpec): String = when (spec.id) {
         "end-card-continue" -> DramaRules.REASON_END_CARD
         "sparse-fallback" -> DramaRules.REASON_SPARSE_AD
@@ -238,7 +248,7 @@ object RuleEngine {
         "playable-ad-texture" -> DramaRules.REASON_TEXTURE_AD
         "ad-container" -> DramaRules.REASON_AD_CONTAINER
         "ad-badge" -> DramaRules.REASON_AD_BADGE
-        else -> spec.note.ifBlank { spec.id }
+        else -> spec.id.ifBlank { "未知规则" }
     }
 
     private fun evaluate(

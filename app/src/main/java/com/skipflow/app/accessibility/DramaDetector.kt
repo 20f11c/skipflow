@@ -361,7 +361,7 @@ class DramaDetector(private val service: AccessibilityService) {
         lastDetectAt = SystemClock.uptimeMillis()
         
         val fgPkg = foregroundPackage() ?: run {
-            report("无障碍服务尚未就绪", onResult)
+            report("无障碍服务尚未就绪", onResult, log = true)
             return
         }
         A11yState.foregroundPackage = fgPkg
@@ -383,7 +383,8 @@ class DramaDetector(private val service: AccessibilityService) {
         collectFromAllWindows(nodes, fgPkg)
         A11yState.lastNodeCount = nodes.size
         if (nodes.isEmpty()) {
-            report("未获取到窗口节点", onResult)
+            // 这里已经在目标应用内，拿不到节点是真问题，值得记
+            report("未获取到窗口节点", onResult, log = true)
             return
         }
 
@@ -419,13 +420,14 @@ class DramaDetector(private val service: AccessibilityService) {
             if (wait > 0L) {
                 // 这条是诊断关键：判据已命中、只是确认没等够，还要等多久。
                 val nowMs = SystemClock.uptimeMillis()
-                if (nowMs - lastConfirmLogAt >= REPORT_LOG_GAP_MS) {
+                // 判据命中但还在等确认 —— 这是「为什么慢了」的关键证据，
+                // 但同一条等待会被反复触发，所以放宽到 2 秒一条，
+                // 400ms 那档对「等确认」这种持续状态太密了。
+                if (nowMs - lastConfirmLogAt >= 2_000L) {
                     lastConfirmLogAt = nowMs
                     DevLog.event("scan", "判据命中，等确认 ${wait}ms")
                 }
                 scheduleRetry(wait.coerceAtLeast(60L), "等待规则确认(${wait}ms)")
-            } else if (BuildConfig.DEBUG) {
-                DevLog.event("scan", "本帧未命中任何规则")
             }
         }
         
@@ -572,7 +574,7 @@ class DramaDetector(private val service: AccessibilityService) {
             }
 
             Log.i(TAG, "执行${if (ok) "成功" else "失败"}: ${action.type} (${action.reason})")
-            report(if (ok) "已执行: ${action.reason}" else "动作执行失败", onResult)
+            report(if (ok) "已执行: ${action.reason}" else "动作执行失败", onResult, log = true)
             
             // 广告上滑链补扫
             if (isAdSwipe) {
@@ -599,14 +601,23 @@ class DramaDetector(private val service: AccessibilityService) {
     }
 
     /** 统一上报：同时写状态对象和回调，避免 UI 与日志不一致。 */
-    private fun report(msg: String, onResult: (String) -> Unit) {
-        // 落一条诊断日志：以前只有「动作执行」才写日志，
-        // 「为什么没执行、卡在哪一步」完全没有记录，用户反馈慢时无从定位。
-        // 这里节流成最多每 400ms 一条，避免高频扫描把日志刷爆。
-        val now = SystemClock.uptimeMillis()
-        if (now - lastReportLogAt >= REPORT_LOG_GAP_MS) {
-            lastReportLogAt = now
-            DevLog.event("scan", msg)
+    /**
+     * 更新运行状态，并按需落一条诊断日志。
+     *
+     * @param log 是否写日志。**默认不写** —— 只有真正在处理目标应用时才值得记。
+     *
+     * 为什么要有这个开关：这个方法被所有提前返回分支共用，包括
+     * 「桌面/系统界面/别的 App 在前台」这类情况。那些分支在用户日常使用中
+     * 每秒都会触发，全部落盘会把日志刷成「当前界面无需检测」的复读机，
+     * 真正有用的记录（为什么该跳没跳、卡在哪个护栏）全被淹掉。
+     */
+    private fun report(msg: String, onResult: (String) -> Unit, log: Boolean = false) {
+        if (log) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastReportLogAt >= REPORT_LOG_GAP_MS) {
+                lastReportLogAt = now
+                DevLog.event("scan", msg)
+            }
         }
         A11yState.status = msg
         onResult(msg)
