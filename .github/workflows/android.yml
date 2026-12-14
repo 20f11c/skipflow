@@ -173,6 +173,13 @@ jobs:
           # 发行说明从 CHANGELOG.md 对应版本段落读取，保证每次发版正文正规、写清改动。
           # 没写 CHANGELOG 时脚本会给兜底说明，不会让 release 空着。
           NOTES=$(python3 scripts/release_notes.py "$TAG")
+          # 和 debug release 一样写入版本标记：更新器优先读这两行，
+          # 比从 tag 解析更可靠（tag 格式一旦变动，解析失败会得到 code=0，
+          # 结果是「永远认为已是最新」—— 静默失效，最难查）。
+          NOTES="${NOTES}
+
+          skipflow-version: ${VER}
+          skipflow-code: ${CODE}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --notes "$NOTES"
             gh release upload "$TAG" "$APK" --clobber

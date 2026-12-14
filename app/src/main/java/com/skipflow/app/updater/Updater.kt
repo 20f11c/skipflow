@@ -138,6 +138,13 @@ object Updater {
             // 优先读 release body 里的版本标记（调试包的 tag 固定是 "debug"，不能当版本用）；
             // 正式版的 tag 形如 v1.0.8+9，可以直接解析。
             val incoming = parseBodyVersion(releaseNotes) ?: parseVersion(tag)
+            // versionCode 解析失败会得到 0，而那意味着「比任何已装版本都旧」，
+            // 结果就是永远报「已是最新」—— 静默失效。宁可明确报错。
+            if (incoming.first <= 0) {
+                return@withContext CheckResult.Failed(
+                    "无法确定远端版本号（tag=$tag）",
+                )
+            }
             // 只比 versionCode：它是整数，没有解析歧义。
             // 版本名不可靠 —— 调试版带 -debug 后缀（versionNameSuffix），
             // 按 '.' 切分时 "11-debug" 解析失败被丢弃，会让 1.0.11-debug 退化并误报。
