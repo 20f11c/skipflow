@@ -130,6 +130,7 @@ internal fun SettingsRow(
     subtitle: String? = null,
     value: String? = null,
     onClick: (() -> Unit)? = null,
+    danger: Boolean = false,
 ) {
     val p = LocalPalette.current
     Row(
@@ -146,7 +147,11 @@ internal fun SettingsRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = AppType.row, color = p.ink)
+            Text(
+                title,
+                style = AppType.row,
+                color = if (danger) p.danger else p.ink,
+            )
             if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(subtitle, style = AppType.caption, color = p.inkMuted)

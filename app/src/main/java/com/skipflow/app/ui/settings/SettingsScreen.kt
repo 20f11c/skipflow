@@ -33,12 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -294,53 +291,42 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.settings_reward_sub),
                         onClick = onOpenReward,
                     )
+                    SettingsDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = p.inkMuted,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            stringResource(R.string.settings_local_note),
+                            style = AppType.caption,
+                            color = p.inkMuted,
+                        )
+                    }
+                    SettingsDivider()
+                    SettingsRow(
+                        title = stringResource(R.string.settings_reset),
+                        onClick = { confirmReset = true },
+                        danger = true,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        V3Footnote(stringResource(R.string.settings_footer, versionName))
+                    }
                 }
             }
-        }
-
-        Spacer(Modifier.height(AppSpace.l))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Lock,
-                contentDescription = null,
-                tint = p.inkMuted,
-                modifier = Modifier.size(13.dp),
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                stringResource(R.string.settings_local_note),
-                style = AppType.caption,
-                color = p.inkMuted,
-            )
-        }
-        Spacer(Modifier.height(AppSpace.m))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(AppShape.button)
-                .clickable(role = Role.Button) { confirmReset = true }
-                .padding(vertical = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = stringResource(R.string.settings_reset),
-                style = AppType.note.copy(fontWeight = FontWeight.SemiBold),
-                color = p.danger,
-                textAlign = TextAlign.Center,
-            )
-        }
-        Spacer(Modifier.height(AppSpace.s))
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            BrandMark(size = 32.dp)
-            Spacer(Modifier.height(8.dp))
-            V3Footnote(stringResource(R.string.settings_footer, versionName))
         }
     }
 
