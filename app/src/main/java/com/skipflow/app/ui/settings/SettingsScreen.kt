@@ -89,7 +89,7 @@ fun SettingsScreen(
     val p = LocalPalette.current
     var confirmReset by remember { mutableStateOf(false) }
     var appsExpanded by remember { mutableStateOf(false) }
-    var aboutExpanded by remember { mutableStateOf(false) }
+    var aboutExpanded by remember { mutableStateOf(true) }
 
     V3Container(bottomInset = bottomInset) {
         // 页头
