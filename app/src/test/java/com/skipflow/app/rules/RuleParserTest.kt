@@ -133,4 +133,20 @@ class RuleParserTest {
         assertTrue(RuleParser.parse(withSig)!!.signed)
         assertTrue(!RuleParser.parse(packageJson(rule("r")))!!.signed)
     }
+
+    @Test
+    fun unsafeRegexRuleIsDroppedWithWarning() {
+        val raw = packageJson(
+            listOf(
+                rule("ok", anchor = """{"any":["广告"]}"""),
+                rule("nested", anchor = """{"regex":["(a+)+$"]}"""),
+                rule("tooMany", anchor = """{"regex":["a","b","c","d","e","f","g","h","i"]}"""),
+            ).joinToString(","),
+        )
+        val pkg = RuleParser.parse(raw)
+        assertNotNull(pkg)
+        assertEquals(listOf("ok"), pkg!!.rules.map { it.id })
+        assertTrue(pkg.warnings.any { it.contains("nested") && it.contains("安全限制") })
+        assertTrue(pkg.warnings.any { it.contains("tooMany") && it.contains("安全限制") })
+    }
 }

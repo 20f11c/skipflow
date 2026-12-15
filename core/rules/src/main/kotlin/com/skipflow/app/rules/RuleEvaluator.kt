@@ -63,9 +63,11 @@ object RuleEvaluator {
     private fun matchText(spec: RuleSpec, regexes: List<Regex>, pageText: String): Boolean {
         val anyHit = spec.any.any { it.isNotBlank() && pageText.contains(it) }
         if (anyHit && spec.any.isNotEmpty()) return true
-        val regexHit = regexes.any { r ->
-            runCatching { r.containsMatchIn(pageText) }.getOrDefault(false)
-        }
+        // 页面文本来自无障碍树，长度不可控；超长文本不跑正则，避免高开销匹配拖住扫描。
+        val regexHit = pageText.length <= MAX_REGEX_INPUT_LENGTH &&
+            regexes.any { r ->
+                runCatching { r.containsMatchIn(pageText) }.getOrDefault(false)
+            }
         if (regexHit && regexes.isNotEmpty()) return true
         if (spec.contains.isEmpty() && spec.any.isEmpty() && spec.regex.isEmpty()) return false
         return spec.contains.all { pageText.contains(it) } && spec.contains.isNotEmpty()
@@ -194,4 +196,5 @@ object RuleEvaluator {
         "弹幕", "评论", "点赞", "收藏", "分享",
     )
     private val EPISODE_PATTERN = Regex("第.{1,3}集")
+    private const val MAX_REGEX_INPUT_LENGTH = 4096
 }

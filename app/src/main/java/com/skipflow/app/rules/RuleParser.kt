@@ -129,6 +129,10 @@ object RuleParser {
         }
 
         val regexes = anchor.textList("regex")
+        if (!SafeRegex.isSafeList(regexes)) {
+            warnings += "$id: 正则数量、长度或复杂度超过安全限制，整条已丢弃"
+            return null
+        }
         // 这里先试编译：坏正则会静默地让规则永不命中，不如丢掉并告诉用户是哪条。
         for (r in regexes) {
             if (runCatching { Regex(r) }.isFailure) {

@@ -397,9 +397,11 @@ object RuleEngine {
                     }
                     // 正则在这里编译一次，之后每次匹配复用；
                     // 坏正则已被 parseRule 提前丢弃，这里 runCatching 只是兜底。
-                    val regexes = effective.regex.mapNotNull { pat ->
-                        runCatching { Regex(pat) }.getOrNull()
-                    }
+                    // 本地覆盖同样会进入匹配路径，所以在执行边界再次应用安全限制。
+                    val regexes = effective.regex
+                        .takeIf(SafeRegex::isSafeList)
+                        .orEmpty()
+                        .mapNotNull { pat -> runCatching { Regex(pat) }.getOrNull() }
                     out.add(Compiled(sub.id, pkg.packageName, effective, regexes))
                 }
             }

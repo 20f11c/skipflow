@@ -34,17 +34,17 @@ private class AndroidRuleNode(
     private val handles: RuleNodeHandles,
 ) : RuleNode {
     override val nodeId: Int = handles.idOf(info)
-    override val text: String get() = info.text?.toString().orEmpty()
-    override val contentDescription: String get() = info.contentDescription?.toString().orEmpty()
-    override val viewId: String? get() = info.viewIdResourceName
-    override val className: String? get() = info.className?.toString()
-    override val isClickable: Boolean get() = info.isClickable
-    override val isEnabled: Boolean get() = info.isEnabled
-    override val isEditable: Boolean get() = info.isEditable
-    override val isScrollable: Boolean get() = info.isScrollable
-    override val isCheckable: Boolean get() = info.isCheckable
-    override val isSelected: Boolean get() = info.isSelected
-    override val isFocused: Boolean get() = info.isFocused
+    override val text: String get() = safeRead("") { info.text?.toString().orEmpty() }
+    override val contentDescription: String get() = safeRead("") { info.contentDescription?.toString().orEmpty() }
+    override val viewId: String? get() = safeRead(null) { info.viewIdResourceName }
+    override val className: String? get() = safeRead(null) { info.className?.toString() }
+    override val isClickable: Boolean get() = safeRead(false) { info.isClickable }
+    override val isEnabled: Boolean get() = safeRead(false) { info.isEnabled }
+    override val isEditable: Boolean get() = safeRead(false) { info.isEditable }
+    override val isScrollable: Boolean get() = safeRead(false) { info.isScrollable }
+    override val isCheckable: Boolean get() = safeRead(false) { info.isCheckable }
+    override val isSelected: Boolean get() = safeRead(false) { info.isSelected }
+    override val isFocused: Boolean get() = safeRead(false) { info.isFocused }
     override val parent: RuleNode?
         get() = runCatching { info.parent }.getOrNull()?.let { handles.wrap(it) }
 
@@ -53,4 +53,7 @@ private class AndroidRuleNode(
         info.getBoundsInScreen(rect)
         RuleBounds(rect.left, rect.top, rect.right, rect.bottom)
     }.getOrNull()
+
+    private fun <T> safeRead(fallback: T, read: () -> T): T =
+        try { read() } catch (_: Throwable) { fallback }
 }

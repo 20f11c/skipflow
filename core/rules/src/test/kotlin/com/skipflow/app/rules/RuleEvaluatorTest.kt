@@ -244,4 +244,13 @@ class RuleEvaluatorTest {
         assertFalse(RuleEvaluator.isOversizedClickTarget(RuleBounds(0, 0, 1000, 1199), 1000, 2000))
         assertFalse(RuleEvaluator.isOversizedClickTarget(RuleBounds(0, 0, 100, 100), 0, 2000))
     }
+
+    @Test
+    fun pageTextRegexIsSkippedWhenPageTextExceedsInputLimit() {
+        val spec = spec(type = "pageText", regex = listOf("第.{1,3}集"))
+        val atLimit = "x".repeat(4096 - "第12集".length) + "第12集"
+        assertEquals(4096, atLimit.length)
+        assertEquals(RuleActionKind.SWIPE_UP, eval(spec, text = atLimit)?.action)
+        assertNull(eval(spec, text = atLimit + "x"))
+    }
 }

@@ -109,7 +109,11 @@ internal object AccessibilityTreeReader {
         stack.add(root)
         var visited = 0
         while (stack.isNotEmpty()) {
-            if (shouldStop()) return
+            if (shouldStop()) {
+                // 检测被挂起时扫描可能中途打断；栈里尚未出队的句柄也要回收。
+                while (stack.isNotEmpty()) recycleQuietly(stack.removeLast())
+                return
+            }
             // 节点数保护：超出上限就收手，剩下的句柄统一回收。
             // 不设上限时，店铺商品列表这类页面会把单帧拖到几十毫秒。
             if (++visited > MAX_SCAN_NODES) {
