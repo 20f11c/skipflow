@@ -2,4 +2,328 @@
 <resources>
     <string name="app_name">SkipFlow</string>
     <string name="accessibility_service_desc">自动续播与广告跳过服务。监听目标应用的界面变化，按规则判断片尾提示与广告浮层，自动上滑或点击。规则可扩展，适配哪些应用由规则包决定。</string>
+
+    <!-- 规则订阅 -->
+    <string name="subscribe_title">规则订阅</string>
+    <string name="subscribe_count">%1$d 个来源 · %2$d 个生效</string>
+    <string name="subscribe_add">添加规则源</string>
+    <string name="subscribe_search_manage">搜索与筛选来源</string>
+    <string name="subscribe_checking">正在检查规则源…</string>
+    <string name="subscribe_last_checked">最近检查 %1$s</string>
+    <string name="subscribe_check_all">全部检查</string>
+    <string name="subscribe_checking_short">检查中</string>
+    <string name="subscribe_empty_title">还没有规则源</string>
+    <string name="subscribe_empty_desc">添加一个第三方地址，或直接恢复内置官方源。</string>
+    <string name="subscribe_restore_official">恢复内置规则</string>
+    <string name="subscribe_footnote">规则源只在本机解析，不执行远程代码，也不会上传你的观看数据。</string>
+    <string name="subscribe_others">其他来源</string>
+    <string name="subscribe_sources_count">%1$d 个</string>
+    <string name="subscribe_update_records">更新记录</string>
+    <string name="subscribe_all">全部</string>
+    <string name="subscribe_no_records">还没有检查记录</string>
+    <string name="subscribe_no_rules_loaded">未加载规则</string>
+    <string name="source_disabled">已停用</string>
+    <string name="source_update_failed">更新失败</string>
+    <string name="source_active_official">生效中 · 官方规则</string>
+    <string name="source_active_third_party">生效中 · 第三方规则</string>
+    <string name="source_retry">重试</string>
+    <string name="source_update_available">发现新版本 v%1$s</string>
+    <string name="source_update_now">立即更新</string>
+    <string name="source_details">详情</string>
+    <string name="source_update_to">更新到 v%1$s</string>
+    <string name="source_official">官方规则</string>
+    <string name="source_third_party">第三方规则</string>
+    <string name="source_disabled_count">已停用 (%1$d)</string>
+    <string name="common_collapse">收起</string>
+    <string name="common_expand">展开</string>
+    <string name="source_manage_all">管理全部来源 (%1$d)</string>
+    <string name="source_update">更新</string>
+    <string name="source_meta_rules_suffix"> · %1$d 条规则</string>
+    <string name="source_meta_updated">%1$s更新</string>
+    <string name="source_meta_never_updated">从未更新</string>
+    <string name="source_meta_rules_short">%1$d 条</string>
+    <string name="source_meta_fallback">第三方源</string>
+
+    <!-- 通用 -->
+    <string name="common_cancel">取消</string>
+    <string name="common_back">返回</string>
+    <string name="common_retry">重试</string>
+    <string name="common_check">检查</string>
+    <string name="common_checking">检查中</string>
+    <string name="common_update">更新</string>
+    <string name="common_done">完成</string>
+    <string name="common_home">首页</string>
+    <string name="common_sources">订阅</string>
+    <string name="common_settings">设置</string>
+    <string name="common_copy">复制</string>
+    <string name="common_share">分享</string>
+    <string name="common_clear">清空</string>
+    <string name="common_enabled">已开启</string>
+    <string name="common_disabled">未开启</string>
+    <string name="common_allowed">已允许</string>
+    <string name="common_denied">未允许</string>
+
+    <!-- 首页 -->
+    <string name="run_log_title">运行日志</string>
+    <string name="home_today_skipped">今日跳过</string>
+    <string name="home_times_suffix"> 次</string>
+    <string name="home_avg_response">平均响应</string>
+    <string name="home_my_apps">我的应用</string>
+    <string name="home_manage">管理</string>
+    <string name="home_no_apps">还没有应用记录</string>
+    <string name="home_no_apps_desc">规则命中后，这里会出现对应应用。</string>
+    <string name="home_recent_activity">最近活动</string>
+    <string name="home_all_logs">全部日志</string>
+    <string name="home_no_events">还没有运行记录</string>
+    <string name="home_guard_idle">后台守护 · 无需操作</string>
+    <string name="home_guard_start">点击开启无障碍服务</string>
+    <string name="home_kicker">AUTOMATION · 自动化</string>
+    <string name="home_status_running">运行中</string>
+    <string name="home_status_paused">已暂停</string>
+    <string name="home_cd_pause">暂停自动化</string>
+    <string name="home_cd_start">开启无障碍服务</string>
+    <string name="home_trend_7d">7 天趋势</string>
+    <string name="home_trend_week">近一周</string>
+    <string name="home_permission">权限</string>
+    <string name="home_all_ok">全部正常</string>
+    <string name="home_pending">待处理</string>
+    <string name="home_app_running_format">运行中 · 今日 %1$d 次</string>
+    <string name="home_app_paused_format">已暂停 · 今日 %1$d 次</string>
+    <string-array name="weekdays_short">
+        <item>日</item>
+        <item>一</item>
+        <item>二</item>
+        <item>三</item>
+        <item>四</item>
+        <item>五</item>
+        <item>六</item>
+    </string-array>
+
+    <!-- 根界面状态与提示 -->
+    <string name="state_cannot_run">无法运行</string>
+    <string name="state_running">静默运行中</string>
+    <string name="state_no_target">没有找到目标应用，装上后回来</string>
+    <string name="state_running_connected">无障碍服务已连接 · %1$d 个应用受保护</string>
+    <string name="state_running_waiting_a11y">服务运行中 · 无障碍连接待恢复</string>
+    <string name="state_a11y_off">无障碍服务未开启，规则一条都不会执行</string>
+    <string name="state_waiting_target">无障碍已连接，等待目标应用出现</string>
+    <string name="perm_battery">后台运行</string>
+    <string name="perm_notifications">通知</string>
+    <string name="metric_no_data">暂无数据</string>
+    <string name="stats_today_count">今日 %1$d 次</string>
+    <string name="stats_last_action"> · 上次动作 %1$s</string>
+    <string name="rule_summary_enabled">%1$d 个规则源生效</string>
+    <string name="rule_summary_none">没有启用的规则源</string>
+    <string name="rule_go_subscribe">去订阅页添加规则</string>
+    <string name="a11y_summary_format">%1$d 个规则源生效 · %2$s</string>
+    <string name="a11y_connected">无障碍已连接</string>
+    <string name="a11y_waiting">等待系统连接</string>
+    <string name="toast_up_to_date">已是最新版本</string>
+    <string name="toast_check_failed">检查失败：%1$s</string>
+    <string name="toast_check_failed_plain">检查失败</string>
+    <string name="toast_defaults_restored">已恢复默认设置</string>
+    <string name="toast_service_not_connected">服务尚未连接</string>
+    <string name="toast_rules_saved">规则已保存</string>
+    <string name="toast_rules_restored">已恢复原始规则</string>
+    <string name="toast_logs_copied">运行日志已复制</string>
+    <string name="toast_logs_cleared">运行日志已清空</string>
+    <string name="toast_allow_bg_manually">请在系统设置里手动允许后台运行</string>
+    <string name="toast_browser_failed">打不开浏览器，请手动访问：%1$s</string>
+    <string name="toast_all_up_to_date">全部已是最新</string>
+    <string name="toast_selected_up_to_date">所选来源已是最新</string>
+    <string name="toast_new_version">有新版本 v%1$s</string>
+    <string name="toast_is_up_to_date">已是最新</string>
+    <string name="toast_updated_to">已更新到 v%1$s</string>
+    <string name="toast_unpinned">已取消置顶</string>
+    <string name="toast_pinned">已置顶到订阅页</string>
+    <string name="err_url_https">地址需要以 https:// 开头</string>
+    <string name="err_url_duplicate">这个地址已经添加过了</string>
+    <string name="err_update_failed">更新失败</string>
+    <string name="update_dialog_title">发现新版本 %1$s</string>
+    <string name="update_dialog_message">有新版本可用，是否下载并安装？</string>
+    <string name="update_dialog_confirm">下载并安装</string>
+    <string name="update_dl_progress">正在下载更新…</string>
+    <string name="update_dl_done">下载完成，正在安装</string>
+    <string name="update_dl_failed">下载失败</string>
+    <string name="update_dl_downloaded">已下载 %1$d KB</string>
+
+    <!-- 订阅详情 -->
+    <string name="detail_state_active">生效中</string>
+    <string name="detail_title">订阅详情</string>
+    <string name="detail_pin">置顶</string>
+    <string name="detail_pinned">已置顶</string>
+    <string name="detail_subtitle_official">%1$s · 官方规则</string>
+    <string name="detail_subtitle_third">%1$s · 第三方订阅</string>
+    <string name="detail_rule_package">规则包</string>
+    <string name="detail_enabled">已启用</string>
+    <string name="detail_rules_matching">%1$d 条规则正在参与匹配</string>
+    <string name="detail_enable_to_match">启用后规则才会参与匹配</string>
+    <string name="detail_version_label">版本</string>
+    <string name="detail_source_label">来源</string>
+    <string name="detail_official_builtin">官方内置</string>
+    <string name="detail_third_party_sub">第三方订阅</string>
+    <string name="detail_third_party_short">第三方</string>
+    <string name="detail_pending_update">发现新版本 v%1$s</string>
+    <string name="detail_update_hint">检查已完成，点击应用新规则</string>
+    <string name="detail_last_update_failed">上次更新失败：%1$s</string>
+    <string name="detail_feature_switches">功能开关</string>
+    <string name="detail_instant_effect">即时生效</string>
+    <string name="detail_rules_devices">规则与设备</string>
+    <string name="detail_current_version">当前版本</string>
+    <string name="detail_checked_at">%1$s检查</string>
+    <string name="detail_never_checked">从未检查</string>
+    <string name="detail_update_source">更新来源</string>
+    <string name="detail_use_builtin_official">使用内置官方规则</string>
+    <string name="detail_auto_check">自动检查更新</string>
+    <string name="detail_auto_check_desc">启动与手动刷新时顺带拉取</string>
+    <string name="detail_package_signature">包名与签名</string>
+    <string name="detail_no_pkg_info">未加载包信息</string>
+    <string name="detail_min_app_version">最低 App 版本</string>
+    <string name="detail_not_limited">不限</string>
+    <string name="detail_source_signature">来源签名</string>
+    <string name="detail_official_signature">官方签名</string>
+    <string name="detail_view_edit_rules">查看 / 编辑规则</string>
+    <string name="detail_view_edit_rules_desc">查看每条规则的判据与动作，可修改关键词</string>
+    <string name="detail_privacy_note">规则只匹配界面文本，不读取播放内容，也不上传数据。</string>
+    <string name="detail_checking">检查中…</string>
+    <string name="detail_check_updates">检查更新</string>
+    <string name="detail_remove_source">移除规则源</string>
+    <string name="detail_footnote">第三方源无需签名；规则只做声明式判据，不执行任何远程代码。</string>
+    <string name="detail_remove_title">移除「%1$s」？</string>
+    <string name="detail_remove_message">移除后这个源的规则立即失效，已续播的统计不会被删除。</string>
+    <string name="detail_remove_confirm">移除</string>
+    <string name="detail_switch_off">已关闭</string>
+
+    <!-- 来源管理 -->
+    <string name="mgr_filter_enabled">生效中</string>
+    <string name="mgr_title">全部来源</string>
+    <string name="mgr_summary">%1$d 个来源 · %2$d 个生效</string>
+    <string name="mgr_multi_select">多选</string>
+    <string name="mgr_search_placeholder">搜索名称、包名或地址</string>
+    <string name="mgr_select_hint">选择来源后可批量操作</string>
+    <string name="mgr_selected_count">已选 %1$d 个</string>
+    <string name="mgr_action_enable">启用</string>
+    <string name="mgr_action_disable">停用</string>
+    <string name="mgr_empty_no_sources">还没有规则源</string>
+    <string name="mgr_empty_no_match">没有匹配的来源</string>
+    <string name="mgr_empty_no_sources_desc">点击右上角 + 添加一个地址。</string>
+    <string name="mgr_empty_no_match_desc">换个关键词或筛选条件再试。</string>
+    <string name="mgr_selected_cd">已选择</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_subtitle">外观、运行与关于</string>
+    <string name="settings_appearance">外观</string>
+    <string name="settings_appearance_hint">选择你喜欢的样子</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="settings_runtime_title">运行诊断</string>
+    <string name="settings_runtime_big">查看状态</string>
+    <string name="settings_runtime_sub">权限 · 无障碍 · 最近错误</string>
+    <string name="settings_app_update_title">应用更新</string>
+    <string name="settings_app_update_wait">请稍候…</string>
+    <string name="settings_app_update_sub">检查 SkipFlow 新版本</string>
+    <string name="settings_rules_update_title">规则更新</string>
+    <string name="settings_rules_update_big">%1$d 个应用</string>
+    <string name="settings_rules_update_sub">在订阅页检查各规则源</string>
+    <string name="settings_adapted_title">已适配应用</string>
+    <string name="settings_adapted_big">%1$d 个</string>
+    <string name="settings_adapted_sub">由规则包决定</string>
+    <string name="settings_about">关于 SkipFlow</string>
+    <string name="settings_about_sub">开源项目与版本信息</string>
+    <string name="settings_developer">开发者</string>
+    <string name="settings_project_url">项目地址</string>
+    <string name="settings_reward">赞赏支持</string>
+    <string name="settings_reward_sub">请作者喝杯咖啡</string>
+    <string name="settings_local_note">规则与数据只保存在本机</string>
+    <string name="settings_reset">恢复默认设置</string>
+    <string name="settings_footer">SkipFlow %1$s · 让观看更安静</string>
+    <string name="settings_reset_title">恢复默认设置？</string>
+    <string name="settings_reset_message">无障碍模式会回到开启状态，其他设置不受影响。</string>
+    <string name="settings_reset_confirm">恢复</string>
+    <string name="settings_rules_updated_at">规则更新于 %1$s</string>
+
+    <!-- 运行日志 -->
+    <string name="log_record_title">记录运行日志</string>
+    <string name="log_record_on">正在写入本机数据库</string>
+    <string name="log_record_off">开启后写入本机数据库，重启不丢</string>
+    <string name="log_stats">%1$s · 共 %2$d 条</string>
+    <string name="log_keep_days">留 %1$d 天</string>
+    <string name="log_search_placeholder">搜索 tag 或日志内容</string>
+    <string name="log_section">日志</string>
+    <string name="log_level_info">信息+</string>
+    <string name="log_level_warn">警告+</string>
+    <string name="log_level_error">错误</string>
+    <string name="log_empty_disabled">开发者日志未开启</string>
+    <string name="log_empty_keyword">没有匹配「%1$s」的日志</string>
+    <string name="log_empty_level">该级别下还没有日志</string>
+    <string name="log_empty_wait">等待日志…触发一次动作后会自动记录</string>
+    <string name="log_load_more">加载更多（还有 %1$d 条）</string>
+    <string name="log_clear_title">清空运行日志？</string>
+    <string name="log_clear_message">本机保存的 %1$d 条日志会被删除，无法恢复。排障前建议先复制或分享。</string>
+
+    <!-- 赞赏 -->
+    <string name="reward_title">支持一下</string>
+    <string name="reward_qr_cd">微信赞赏码</string>
+    <string name="reward_long_press_toast">长按图片可保存</string>
+    <string name="reward_hint">用微信「扫一扫」识别，或保存后从相册选择</string>
+    <string name="reward_save">保存到相册</string>
+    <string name="reward_saved">已保存，打开微信扫一扫→相册选它</string>
+    <string name="reward_save_failed">保存失败</string>
+    <string name="reward_share">分享给微信</string>
+    <string name="reward_share_hint">提示：分享面板里选微信，发给自己后点开图片长按即可识别</string>
+    <string name="reward_no_wechat">未检测到微信，可先保存图片，装了微信后再从相册识别</string>
+
+    <!-- 诊断 -->
+    <string name="diag_title">诊断</string>
+    <string name="diag_section_run">运行</string>
+    <string name="diag_connection">连接</string>
+    <string name="diag_connected">已连接</string>
+    <string name="diag_disconnected">未连接</string>
+    <string name="diag_result">检测结果</string>
+    <string name="diag_not_started">尚未开始</string>
+    <string name="diag_foreground">前台应用</string>
+    <string name="diag_nodes">节点数</string>
+    <string name="diag_last_action">最近动作</string>
+    <string name="diag_section_perms">权限</string>
+    <string name="diag_a11y">无障碍服务</string>
+    <string name="diag_a11y_connected_sub">正在运行，可以读到目标应用界面</string>
+    <string name="diag_a11y_waiting_sub">已勾选，等待系统连接</string>
+    <string name="diag_a11y_off_sub">未开启。没有它，规则一条都不会执行</string>
+    <string name="diag_status_running">运行中</string>
+    <string name="diag_status_connecting">连接中</string>
+    <string name="diag_status_open">去开启</string>
+    <string name="diag_battery_ok_sub">系统不会冻结本应用</string>
+    <string name="diag_battery_off_sub">部分机型会冻结后台，收不到界面变化</string>
+    <string name="diag_battery_settings">去设置</string>
+    <string name="diag_notifications_sub">前台服务保活提示需要它</string>
+    <string name="diag_section_text">页面文本</string>
+    <string name="diag_section_notes">说明</string>
+    <string name="diag_notes">广告浮层常被标记为「对无障碍不重要」。不带 flagIncludeNotImportantViews 时，它在节点树里根本不存在，看起来就像无障碍读不到广告。</string>
+    <string name="diag_scan">立即检测一次</string>
+
+    <!-- 添加/编辑订阅 -->
+    <string name="add_title_edit">编辑订阅</string>
+    <string name="add_title_add">添加订阅</string>
+    <string name="add_label_url">规则包地址</string>
+    <string name="add_paste">从剪贴板粘贴</string>
+    <string name="add_hint">地址要 https:// 开头，返回内容是 JSON。地址一般由规则作者提供；官方源已内置，删掉了也能在订阅页恢复。</string>
+
+    <!-- 规则查看与编辑 -->
+    <string name="rules_title">规则内容</string>
+    <string name="rules_not_loaded">规则包还没加载。回到订阅详情点「立即检查更新」即可。</string>
+    <string name="rules_section_pkg">规则包</string>
+    <string name="rules_adapt_format">适配 %1$s · %2$d 条规则</string>
+    <string name="rules_section_list">规则列表</string>
+    <string name="rules_reset_all">恢复全部原始规则</string>
+    <string name="rules_footnote">编辑只保存在本机，不影响规则源；恢复原始规则会清除你在本机做的全部修改。</string>
+    <string name="rules_edited_suffix"> · 已编辑</string>
+    <string name="rules_field_any_label">包含任一（每行一个）</string>
+    <string name="rules_placeholder_unchanged">留空表示不修改</string>
+    <string name="rules_field_regex_label">正则（每行一个）</string>
+    <string name="rules_edit_keywords">修改关键词</string>
+    <string name="rules_edit_keywords_initial">编辑关键词</string>
+    <string name="common_save">保存</string>
+    <string name="common_add">添加</string>
 </resources>

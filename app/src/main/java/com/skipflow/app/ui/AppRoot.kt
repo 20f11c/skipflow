@@ -21,8 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
+import com.skipflow.app.R
 import com.skipflow.app.AppSettings
 import com.skipflow.app.BuildConfig
 import com.skipflow.app.DevLog
@@ -30,12 +32,11 @@ import com.skipflow.app.accessibility.A11yState
 import com.skipflow.app.accessibility.AutoPlayAccessibilityService
 import com.skipflow.app.rules.RuleEngine
 import com.skipflow.app.rules.RuleOverrideStore
-import com.skipflow.app.rules.RuleSwitchStore
 import com.skipflow.app.rules.RulePackage
 import com.skipflow.app.rules.RuleStore
 import com.skipflow.app.rules.RuleSubscription
 import com.skipflow.app.rules.StatsStore
-import com.skipflow.app.rules.SubscriptionStore
+import com.skipflow.app.state.SubscriptionController
 import com.skipflow.app.ui.components.AppIcons
 import com.skipflow.app.ui.components.UpdateDownloadBanner
 import com.skipflow.app.ui.home.HomeScreen
@@ -52,6 +53,7 @@ import com.skipflow.app.ui.settings.RewardSheet
 import com.skipflow.app.ui.settings.SettingsScreen
 import com.skipflow.app.ui.subscribe.AddSubscriptionSheet
 import com.skipflow.app.ui.subscribe.RulesScreen
+import com.skipflow.app.ui.subscribe.SourceManagerScreen
 import com.skipflow.app.ui.subscribe.SubscribeScreen
 import com.skipflow.app.ui.subscribe.SubscriptionDetailScreen
 import com.skipflow.app.ui.theme.LocalPalette
@@ -100,8 +102,16 @@ fun RootApp(
     val notificationsOk = remember(slowTick) {
         NotificationManagerCompat.from(ctx).areNotificationsEnabled()
     }
-    var subscriptions by remember { mutableStateOf<List<RuleSubscription>>(emptyList()) }
-    var packages by remember { mutableStateOf<Map<String, RulePackage?>>(emptyMap()) }
+    val scope = rememberCoroutineScope()
+    val subs = remember(ctx.applicationContext) {
+        SubscriptionController(ctx.applicationContext, scope)
+    }
+    val subscriptions = subs.subscriptions
+    val packages = subs.packages
+    val pendingUpdates = subs.pendingUpdates
+    val checkingAll = subs.checkingAll
+    val checkingOne = subs.checkingOne
+    val pinnedSourceId = subs.pinnedSourceId
 
     // 适配哪些应用由规则包决定：规则里声明了哪些 packageName，就检查哪些
     // 每行同时带规则包更新时间（fetchedAt）和项目地址（homepage），设置页展示。
@@ -125,33 +135,26 @@ fun RootApp(
         adaptedPackages.ifEmpty { listOf(FALLBACK_TARGET_PKG) }.any { isInstalled(ctx, it) }
     }
 
-    var checkingAll by remember { mutableStateOf(false) }
-    /** subId → 远端新版本。检查只填这里，用户点更新才落盘。 */
-    var pendingUpdates by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var checkingOne by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var editingSubId by remember { mutableStateOf<String?>(null) }
     var addUrl by remember { mutableStateOf("") }
     var addError by remember { mutableStateOf<String?>(null) }
     var ruleOverridesVersion by remember { mutableIntStateOf(0) }
-    var switchVersion by remember { mutableIntStateOf(0) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<Updater.Release?>(null) }
     // 应用内下载状态：null = 没在下载；非 null = 正在下载/完成/失败
     var downloadState by remember { mutableStateOf<Updater.DownloadResult?>(null) }
     var showReward by remember { mutableStateOf(false) }
     var devLogEnabled by remember { mutableStateOf(DevLog.isEnabled(ctx)) }
-
     var logCount by remember { mutableLongStateOf(0L) }
 
-    val scope = rememberCoroutineScope()
     val enabledCount = subscriptions.count { it.enabled }
     val running = a11yConnected
     val p = LocalPalette.current
 
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // 56 = 底栏高度，再留一点呼吸；底栏自己处理 navigationBars 内边距
-    val bottomInset = 56.dp + navInset + 8.dp
+    // 64 = 悬浮 dock 高度，14 = 底部外边距，再留一点呼吸
+    val bottomInset = 64.dp + 14.dp + navInset + 8.dp
 
     val statsRows = remember(tick, statsTick) { StatsStore.rows(ctx) }
     // 最近活动 = 最近日志（方案 §5.1 第 5 项）。只取信息级以上，避免被调试日志淹没。
@@ -183,44 +186,6 @@ fun RootApp(
         }
     }
 
-    /** 拉一个订阅并落库：成功清空 lastError，失败只写 lastError，不动已有版本信息。 */
-    suspend fun refresh(sub: RuleSubscription): RuleSubscription {
-        val result = withContext(Dispatchers.IO) { RuleStore.fetch(ctx, sub) }
-        val now = System.currentTimeMillis()
-        return result.fold(
-            onSuccess = { pkg ->
-                packages = packages + (sub.id to pkg)
-                RuleEngine.invalidate()
-                sub.copy(
-                    // 名字还是域名（自动生成的）时，换成规则包自己的名字（如「抖音」）
-                    name = if (sub.name.isBlank() || sub.name == hostNameOf(sub.url)) {
-                        pkg.name
-                    } else {
-                        sub.name
-                    },
-                    version = pkg.version,
-                    ruleCount = pkg.rules.size,
-                    minAppVersion = pkg.minAppVersion,
-                    signed = pkg.signed,
-                    lastCheckedAt = now,
-                    lastError = null,
-                )
-            },
-            onFailure = { err ->
-                sub.copy(
-                    lastCheckedAt = now,
-                    lastError = err.message?.take(60) ?: "更新失败",
-                )
-            },
-        )
-    }
-
-    fun persist(list: List<RuleSubscription>) {
-        subscriptions = list
-        RuleEngine.invalidate()
-        scope.launch(Dispatchers.IO) { SubscriptionStore.save(ctx, list) }
-    }
-
     fun navigateTo(target: String) {
         stack = arrayListOf(target)
     }
@@ -235,34 +200,8 @@ fun RootApp(
         return true
     }
 
-    // 启动：种下默认订阅 → 读本地缓存 → 没缓存的静默拉一次
-    LaunchedEffect(Unit) {
-        val seeded = withContext(Dispatchers.IO) { SubscriptionStore.ensureSeeded(ctx) }
-        subscriptions = seeded
-        packages = withContext(Dispatchers.IO) {
-            seeded.associate { sub ->
-                sub.id to (RuleStore.cached(ctx, sub.id)
-                    ?: if (sub.id in RuleStore.OFFICIAL_IDS) RuleStore.builtIn(ctx, sub.id) else null)
-            }
-        }
-        // 完全没有缓存的（首次安装 / 新加的源）必须拉一次，否则规则是空的。
-        // 已有缓存的只做静默检查，发现新版留给用户在列表里手动更新 —— 不在启动时偷偷改行为。
-        val empty = seeded.filter { it.enabled && packages[it.id] == null }
-        if (empty.isNotEmpty()) {
-            val updated = empty.map { refresh(it) }
-            persist(seeded.map { s -> updated.firstOrNull { it.id == s.id } ?: s })
-        }
-        val checkable = seeded.filter { it.enabled && it.autoUpdate && packages[it.id] != null }
-        if (checkable.isNotEmpty()) {
-            val found = HashMap<String, String>()
-            for (sub in checkable) {
-                RuleStore.checkOnly(ctx, sub).onSuccess { remote ->
-                    if (remote.hasUpdate) found[sub.id] = remote.version
-                }
-            }
-            if (found.isNotEmpty()) pendingUpdates = found
-        }
-    }
+    // 启动：种下默认订阅、加载缓存、补齐空缓存并静默检查可自动更新的源。
+    LaunchedEffect(Unit) { subs.bootstrap() }
 
     BackHandler(
         enabled = showAddSheet || stack.size > 1 || tab != AppTab.Home,
@@ -282,31 +221,40 @@ fun RootApp(
             route == ROUTE_HOME -> HomeScreen(
                 running = running,
                 headline = when {
-                    !targetInstalled -> "无法运行"
-                    // 「正在续播」不准确：这个 App 做的事包括续播和跳过广告，
-                    // 状态是「服务在工作」而不是「正在续播某部剧」。
-                    // 设计稿用的也是「正在运行」。
-                    running -> "正在运行"
-                    else -> "已暂停"
+                    !targetInstalled -> stringResource(R.string.state_cannot_run)
+                    running -> stringResource(R.string.state_running)
+                    else -> stringResource(R.string.home_status_paused)
                 },
                 subtitle = when {
-                    !targetInstalled -> "没有找到目标应用，装上后回来"
-                    running -> buildSubtitle(enabledCount, a11yConnected)
-                    !a11yEnabledInSettings -> "无障碍服务未开启，规则一条都不会执行"
-                    else -> "无障碍已连接，等待目标应用出现"
+                    !targetInstalled -> stringResource(R.string.state_no_target)
+                    running && a11yConnected -> stringResource(
+                        R.string.state_running_connected,
+                        enabledCount,
+                    )
+                    running -> stringResource(R.string.state_running_waiting_a11y)
+                    !a11yEnabledInSettings -> stringResource(R.string.state_a11y_off)
+                    else -> stringResource(R.string.state_waiting_target)
                 },
                 permissions = listOf(
                     PermissionRow(
-                        title = "后台运行",
+                        title = stringResource(R.string.perm_battery),
                         subtitle = null,
-                        value = if (batteryOk) "已允许" else "未允许",
+                        value = if (batteryOk) {
+                            stringResource(R.string.common_allowed)
+                        } else {
+                            stringResource(R.string.common_denied)
+                        },
                         ok = batteryOk,
                         onClick = { requestIgnoreBattery(ctx) },
                     ),
                     PermissionRow(
-                        title = "通知",
+                        title = stringResource(R.string.perm_notifications),
                         subtitle = null,
-                        value = if (notificationsOk) "已开启" else "未开启",
+                        value = if (notificationsOk) {
+                            stringResource(R.string.common_enabled)
+                        } else {
+                            stringResource(R.string.common_disabled)
+                        },
                         ok = notificationsOk,
                         onClick = { openNotificationSettings(ctx) },
                     ),
@@ -327,7 +275,7 @@ fun RootApp(
                 avgLatencyText = run {
                     val ms = StatsStore.averageLatencyMs(ctx)
                     when {
-                        ms < 0 -> "暂无数据"
+                        ms < 0 -> ctx.getString(R.string.metric_no_data)
                         ms < 1000 -> "${ms}ms"
                         else -> String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
                     }
@@ -338,23 +286,32 @@ fun RootApp(
                     rows.take(7).map { it.count.toFloat() / max }
                 },
                 statsFootnote = buildString {
-                    append("今日 $totalToday 次")
+                    append(ctx.getString(R.string.stats_today_count, totalToday))
                     // 原来写的是「上次续播」—— 不准确：StatsStore.lastAt 记录的是
                     // **任意动作**的最后时间，跳过广告也算，不只是续播。
                     if (lastAt > 0) {
-                        append(" · 上次动作 ${relativeTime(lastAt)}")
+                        append(
+                            ctx.getString(
+                                R.string.stats_last_action,
+                                relativeTime(lastAt),
+                            ),
+                        )
                     }
                 },
-                ruleSummary = if (enabledCount > 0) "$enabledCount 个规则源生效" else "没有启用的规则源",
+                ruleSummary = if (enabledCount > 0) {
+                    ctx.getString(R.string.rule_summary_enabled, enabledCount)
+                } else {
+                    ctx.getString(R.string.rule_summary_none)
+                },
                 ruleStatus = subscriptions.firstOrNull()?.let { sub ->
-                    "最近检查 ${relativeTime(sub.lastCheckedAt)}"
-                } ?: "去订阅页添加规则",
+                    ctx.getString(R.string.subscribe_last_checked, relativeTime(sub.lastCheckedAt))
+                } ?: ctx.getString(R.string.rule_go_subscribe),
                 recentActivity = recentLogLines,
                 onOpenSources = { push(ROUTE_SOURCES) },
                 onOpenLog = { push(ROUTE_LOG) },
                 actionLabel = when {
                     !targetInstalled -> null
-                    !a11yEnabledInSettings -> "开启无障碍服务"
+                    !a11yEnabledInSettings -> ctx.getString(R.string.home_cd_start)
                     else -> null
                 },
                 onAction = { AutoPlayAccessibilityService.openSettings(ctx) },
@@ -366,52 +323,18 @@ fun RootApp(
                 subscriptions = subscriptions,
                 // 内联开关需要每个源的规则包与开关状态
                 packages = packages,
-                switchStates = remember(subscriptions, switchVersion, packages) {
-                    subscriptions.associate { sub ->
-                        sub.id to RuleSwitchStore.snapshot(
-                            ctx,
-                            sub.id,
-                            packages[sub.id]?.switches.orEmpty(),
-                        )
-                    }
+                switchStates = remember(subscriptions, subs.switchRevision, packages) {
+                    subscriptions.associate { sub -> sub.id to subs.switchStates(sub.id) }
                 },
                 onSwitchChange = { sub, switchId, on ->
-                    RuleSwitchStore.setOn(ctx, RuleSwitchStore.keyOf(sub.id, switchId), on)
-                    switchVersion++
+                    subs.setSwitchState(sub.id, switchId, on)
                 },
                 checking = checkingAll,
                 pendingUpdates = pendingUpdates,
                 // 「全部检查」只报告，不落盘：有更新的源会在行内出现「更新到 vX」
-                onRefreshAll = {
-                    checkingAll = true
-                    scope.launch {
-                        val found = HashMap<String, String>()
-                        for (sub in subscriptions) {
-                            if (!sub.enabled) continue
-                            RuleStore.checkOnly(ctx, sub).onSuccess { remote ->
-                                if (remote.hasUpdate) found[sub.id] = remote.version
-                            }
-                        }
-                        pendingUpdates = found
-                        // 只更新时间戳，不动版本
-                        persist(
-                            subscriptions.map {
-                                if (it.enabled) it.copy(lastCheckedAt = System.currentTimeMillis()) else it
-                            },
-                        )
-                        checkingAll = false
-                        if (found.isEmpty()) toast(ctx, "全部已是最新")
-                    }
-                },
+                onRefreshAll = { subs.checkAll() },
                 // 用户点「更新到 vX」：这时才真正拉取并落盘
-                onUpdate = { sub ->
-                    scope.launch {
-                        val updated = refresh(sub)
-                        persist(subscriptions.map { if (it.id == sub.id) updated else it })
-                        pendingUpdates = pendingUpdates - sub.id
-                        toast(ctx, "已更新到 v${updated.version ?: "?"}")
-                    }
-                },
+                onUpdate = { sub -> subs.update(sub) },
                 onAdd = {
                     editingSubId = null
                     addUrl = ""
@@ -419,32 +342,39 @@ fun RootApp(
                     showAddSheet = true
                 },
                 onToggle = { sub, on ->
-                    persist(subscriptions.map { if (it.id == sub.id) it.copy(enabled = on) else it })
+                    subs.setEnabled(sub, on)
                 },
                 onOpen = { sub -> push(DETAIL_PREFIX + sub.id) },
                 lastCheckedText = relativeTime(subscriptions.maxOfOrNull { it.lastCheckedAt } ?: 0L),
-                onRestoreOfficial = {
-                    scope.launch {
-                        // 两条官方源（红果、抖音）都恢复；已有缓存的保留用户开关设置。
-                        var list = withContext(Dispatchers.IO) { SubscriptionStore.load(ctx) }
-                        for (official in SubscriptionStore.defaults()) {
-                            list = SubscriptionStore.upsert(ctx, official)
-                        }
-                        val fetched = list.filter { it.id in RuleStore.OFFICIAL_IDS }
-                            .map { withContext(Dispatchers.IO) { refresh(it) } }
-                        persist(
-                            list.map { sub ->
-                                fetched.firstOrNull { it.id == sub.id } ?: sub
-                            },
-                        )
-                    }
+                onRestoreOfficial = { subs.restoreOfficial() },
+                onRetry = { sub -> subs.retry(sub) },
+                bottomInset = bottomInset,
+                pinnedId = subs.pinnedId,
+                onOpenManager = { push(ROUTE_SOURCES_ALL) },
+            )
+
+            route == ROUTE_SOURCES_ALL -> SourceManagerScreen(
+                subscriptions = subscriptions,
+                packages = packages,
+                checking = checkingAll,
+                pendingUpdates = pendingUpdates,
+                onBack = { pop() },
+                onAdd = {
+                    editingSubId = null
+                    addUrl = ""
+                    addError = null
+                    showAddSheet = true
                 },
-                onRetry = { sub ->
-                    scope.launch {
-                        val updated = refresh(sub)
-                        persist(subscriptions.map { if (it.id == sub.id) updated else it })
-                    }
+                onToggle = { sub, on ->
+                    subs.setEnabled(sub, on)
                 },
+                onOpen = { sub -> push(DETAIL_PREFIX + sub.id) },
+                onRetry = { sub -> subs.retry(sub) },
+                onUpdate = { sub -> subs.update(sub) },
+                onBulkToggle = { ids, on ->
+                    subs.setBulkEnabled(ids, on)
+                },
+                onBulkCheck = { ids -> subs.checkSelected(ids) },
                 bottomInset = bottomInset,
             )
 
@@ -459,8 +389,10 @@ fun RootApp(
                         // 手动检查不经过冷却，且失败要明确告诉用户原因
                         when (val r = Updater.check(ctx)) {
                             is Updater.CheckResult.Update -> availableUpdate = r.release
-                            is Updater.CheckResult.Latest -> toast(ctx, "已是最新版本")
-                            is Updater.CheckResult.Failed -> toast(ctx, "检查失败：${r.reason}")
+                            is Updater.CheckResult.Latest ->
+                                toast(ctx, ctx.getString(R.string.toast_up_to_date))
+                            is Updater.CheckResult.Failed ->
+                                toast(ctx, ctx.getString(R.string.toast_check_failed, r.reason))
                         }
                         checkingUpdate = false
                     }
@@ -479,7 +411,7 @@ fun RootApp(
                 },
                 onResetDefaults = {
                     AppSettings.setA11yMode(ctx, true)
-                    toast(ctx, "已恢复默认设置")
+                    toast(ctx, ctx.getString(R.string.toast_defaults_restored))
                 },
                 bottomInset = bottomInset,
             )
@@ -504,7 +436,7 @@ fun RootApp(
                     AutoPlayAccessibilityService.instance?.scanOnce { msg ->
                         A11yState.status = msg
                         toast(ctx, msg)
-                    } ?: toast(ctx, "服务尚未连接")
+                    } ?: toast(ctx, ctx.getString(R.string.toast_service_not_connected))
                 },
                 bottomInset = bottomInset,
             )
@@ -536,13 +468,13 @@ fun RootApp(
                             RuleOverrideStore.save(ctx, sub.id, next)
                             ruleOverridesVersion++
                             RuleEngine.invalidate()
-                            toast(ctx, "规则已保存")
+                            toast(ctx, ctx.getString(R.string.toast_rules_saved))
                         },
                         onResetAll = {
                             RuleOverrideStore.clear(ctx, sub.id)
                             ruleOverridesVersion++
                             RuleEngine.invalidate()
-                            toast(ctx, "已恢复原始规则")
+                            toast(ctx, ctx.getString(R.string.toast_rules_restored))
                         },
                         bottomInset = bottomInset,
                     )
@@ -559,7 +491,7 @@ fun RootApp(
                     scope.launch {
                         val text = withContext(Dispatchers.IO) { DevLog.exportText(ctx) }
                         copyToClipboard(ctx, text)
-                        toast(ctx, "运行日志已复制")
+                        toast(ctx, ctx.getString(R.string.toast_logs_copied))
                     }
                 },
                 onShare = {
@@ -570,7 +502,7 @@ fun RootApp(
                 },
                 onClear = {
                     DevLog.clear()
-                    toast(ctx, "运行日志已清空")
+                    toast(ctx, ctx.getString(R.string.toast_logs_cleared))
                 },
                 onBack = { pop() },
                 bottomInset = bottomInset,
@@ -588,65 +520,21 @@ fun RootApp(
                         checking = checkingOne,
                         onBack = { pop() },
                         onToggle = { on ->
-                            persist(
-                                subscriptions.map {
-                                    if (it.id == sub.id) it.copy(enabled = on) else it
-                                },
-                            )
+                            subs.setEnabled(sub, on)
                         },
                         onAutoUpdateChange = { on ->
-                            persist(
-                                subscriptions.map {
-                                    if (it.id == sub.id) it.copy(autoUpdate = on) else it
-                                },
-                            )
+                            subs.setAutoUpdate(sub, on)
                         },
-                        switchStates = remember(sub.id, switchVersion, packages[sub.id]) {
-                            packages[sub.id]?.switches?.associate { it.id to RuleSwitchStore.isOn(
-                                ctx, RuleSwitchStore.keyOf(sub.id, it.id), it.defaultOn
-                            ) } ?: emptyMap()
+                        switchStates = remember(sub.id, subs.switchRevision, packages[sub.id]) {
+                            subs.switchStates(sub.id)
                         },
                         onSwitchChange = { switchId, on ->
-                            RuleSwitchStore.setOn(ctx, RuleSwitchStore.keyOf(sub.id, switchId), on)
-                            switchVersion++
+                            subs.setSwitchState(sub.id, switchId, on)
                         },
-                        pendingVersion = pendingUpdates[sub.id],
+                        pendingVersion = subs.pendingUpdates[sub.id],
                         // 详情页检查同样只报告；更新走下面的 onUpdate
-                        onCheckNow = {
-                            checkingOne = true
-                            scope.launch {
-                                RuleStore.checkOnly(ctx, sub).fold(
-                                    onSuccess = { remote ->
-                                        if (remote.hasUpdate) {
-                                            pendingUpdates = pendingUpdates + (sub.id to remote.version)
-                                            toast(ctx, "有新版本 v${remote.version}")
-                                        } else {
-                                            pendingUpdates = pendingUpdates - sub.id
-                                            toast(ctx, "已是最新")
-                                        }
-                                        persist(
-                                            subscriptions.map {
-                                                if (it.id == sub.id) {
-                                                    it.copy(lastCheckedAt = System.currentTimeMillis())
-                                                } else it
-                                            },
-                                        )
-                                    },
-                                    onFailure = { e ->
-                                        toast(ctx, e.message ?: "检查失败")
-                                    },
-                                )
-                                checkingOne = false
-                            }
-                        },
-                        onUpdate = {
-                            scope.launch {
-                                val updated = refresh(sub)
-                                persist(subscriptions.map { if (it.id == sub.id) updated else it })
-                                pendingUpdates = pendingUpdates - sub.id
-                                toast(ctx, "已更新到 v${updated.version ?: "?"}")
-                            }
-                        },
+                        onCheckNow = { subs.checkOne(sub) },
+                        onUpdate = { subs.update(sub) },
                         onViewRules = { push(RULES_PREFIX + sub.id) },
                         onEdit = {
                             editingSubId = sub.id
@@ -655,16 +543,13 @@ fun RootApp(
                             showAddSheet = true
                         },
                         onRemove = {
-                            RuleStore.clearCache(ctx, sub.id)
-                            scope.launch {
-                                val list = withContext(Dispatchers.IO) {
-                                    SubscriptionStore.remove(ctx, sub.id)
-                                }
-                                subscriptions = list
+                            subs.remove(sub) {
                                 stack = arrayListOf(ROUTE_SOURCES)
                             }
                         },
                         bottomInset = bottomInset,
+                        pinned = subs.pinnedSourceId == sub.id,
+                        onPinToggle = { subs.togglePinned(sub.id) },
                     )
                 }
             }
@@ -705,62 +590,27 @@ fun RootApp(
                 editingSubId = null
             },
             onConfirm = {
-                val trimmed = addUrl.trim()
-                val editing = editingSubId
-                when {
-                    !trimmed.startsWith("https://") -> {
-                        addError = "地址需要以 https:// 开头"
-                    }
-                    subscriptions.any { it.url == trimmed && it.id != editing } -> {
-                        addError = "这个地址已经添加过了"
-                    }
-                    editing != null -> {
-                        // 改地址：清掉旧缓存，按新地址重新拉；没拉到的先沿用旧规则，不打断使用。
-                        val old = subscriptions.firstOrNull { it.id == editing }
-                        if (old != null) {
-                            val renamed = old.name == hostNameOf(old.url)
-                            val updated = old.copy(
-                                url = trimmed,
-                                name = if (renamed) hostNameOf(trimmed) else old.name,
-                                lastError = null,
-                            )
-                            RuleStore.clearCache(ctx, editing)
-                            scope.launch {
-                                val list = withContext(Dispatchers.IO) {
-                                    SubscriptionStore.upsert(ctx, updated)
-                                }
-                                val fetched = refresh(updated)
-                                persist(list.map { if (it.id == editing) fetched else it })
-                                showAddSheet = false
-                                editingSubId = null
-                            }
-                        }
-                    }
-                    else -> {
-                        val sub = RuleSubscription(
-                            id = "sub-" + System.currentTimeMillis().toString(36),
-                            url = trimmed,
-                            name = hostNameOf(trimmed),
-                        )
-                        scope.launch {
-                            val list = withContext(Dispatchers.IO) {
-                                SubscriptionStore.upsert(ctx, sub)
-                            }
-                            val fetched = refresh(sub)
-                            persist(list.map { if (it.id == sub.id) fetched else it })
-                            showAddSheet = false
-                        }
-                    }
-                }
+                subs.submitSubscription(
+                    url = addUrl,
+                    editingId = editingSubId,
+                    onError = { addError = it },
+                    onDone = {
+                        showAddSheet = false
+                        editingSubId = null
+                    },
+                )
             },
         )
 
         ConfirmDialog(
             visible = availableUpdate != null,
-            title = "发现新版本 ${availableUpdate?.versionName ?: ""}",
+            title = stringResource(
+                R.string.update_dialog_title,
+                availableUpdate?.versionName ?: "",
+            ),
             message = (availableUpdate?.notes ?: "")
-                .ifBlank { "有新版本可用，是否下载并安装？" },
-            confirmLabel = "下载并安装",
+                .ifBlank { stringResource(R.string.update_dialog_message) },
+            confirmLabel = stringResource(R.string.update_dialog_confirm),
             onConfirm = {
                 val rel = availableUpdate
                 availableUpdate = null

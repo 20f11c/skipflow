@@ -10,6 +10,7 @@ const val FALLBACK_TARGET_PKG = "com.phoenix.read"
 
 const val ROUTE_HOME = "home"
 const val ROUTE_SOURCES = "sources"
+const val ROUTE_SOURCES_ALL = "sources-all"
 const val ROUTE_SETTINGS = "settings"
 const val ROUTE_DIAG = "diag"
 const val ROUTE_LOG = "log"
@@ -25,7 +26,8 @@ fun routeFor(extra: String?): String = when (extra?.lowercase(Locale.US)) {
 }
 
 fun tabOf(route: String): AppTab = when {
-    route == ROUTE_SOURCES || route.startsWith(DETAIL_PREFIX) || route.startsWith(RULES_PREFIX) -> AppTab.Sources
+    route == ROUTE_SOURCES || route == ROUTE_SOURCES_ALL ||
+        route.startsWith(DETAIL_PREFIX) || route.startsWith(RULES_PREFIX) -> AppTab.Sources
     // 日志是二级页面，从首页「最近活动」进入；归属首页 tab
     route == ROUTE_LOG -> AppTab.Home
     route == ROUTE_SETTINGS || route == ROUTE_DIAG -> AppTab.Settings

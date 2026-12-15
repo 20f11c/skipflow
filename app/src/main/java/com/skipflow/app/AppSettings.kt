@@ -16,6 +16,7 @@ object AppSettings {
 
     private const val KEY_DARK = "dark_mode_override"
     private const val KEY_A11Y_MODE = "accessibility_mode"
+    private const val KEY_PINNED_SOURCE = "pinned_source"
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -36,5 +37,17 @@ object AppSettings {
 
     fun setDarkModeOverride(ctx: Context, value: Int) {
         prefs(ctx).edit().putInt(KEY_DARK, value.coerceIn(0, 2)).apply()
+    }
+
+    // === 订阅页置顶 ===
+
+    /** 置顶到订阅页顶部主卡片的来源 id；null 时回退到第一个生效来源。 */
+    fun pinnedSource(ctx: Context): String? =
+        prefs(ctx).getString(KEY_PINNED_SOURCE, null)?.takeIf { it.isNotBlank() }
+
+    fun setPinnedSource(ctx: Context, sourceId: String?) {
+        prefs(ctx).edit().apply {
+            if (sourceId == null) remove(KEY_PINNED_SOURCE) else putString(KEY_PINNED_SOURCE, sourceId)
+        }.apply()
     }
 }

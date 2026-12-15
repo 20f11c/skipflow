@@ -7,12 +7,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
-
-/** 首页副标题。 */
-internal fun buildSubtitle(enabledCount: Int, a11yConnected: Boolean): String {
-    val tail = if (a11yConnected) "无障碍已连接" else "等待系统连接"
-    return "$enabledCount 个规则源生效 · $tail"
-}
+import com.skipflow.app.R
 
 internal val STAT_COLORS = listOf(
     Color(0xFFE8513C),
@@ -44,7 +39,7 @@ internal fun requestIgnoreBattery(ctx: Context) = runCatching {
         .setData(Uri.parse("package:${ctx.packageName}"))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     ctx.startActivity(intent)
-}.onFailure { toast(ctx, "请在系统设置里手动允许后台运行") }
+}.onFailure { toast(ctx, ctx.getString(R.string.toast_allow_bg_manually)) }
 
 internal fun openNotificationSettings(ctx: Context) = runCatching {
     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -63,7 +58,7 @@ internal fun openUrl(ctx: Context, url: String) = runCatching {
     ctx.startActivity(
         Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
-}.onFailure { toast(ctx, "打不开浏览器，请手动访问：$url") }
+}.onFailure { toast(ctx, ctx.getString(R.string.toast_browser_failed, url)) }
 
 internal fun copyToClipboard(ctx: Context, text: String) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager

@@ -16,7 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.skipflow.app.R
 import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppType
 import com.skipflow.app.ui.theme.LocalPalette
@@ -51,9 +53,12 @@ internal fun UpdateDownloadBanner(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = when (state) {
-                        is Updater.DownloadResult.Progress -> "正在下载更新…"
-                        is Updater.DownloadResult.Done -> "下载完成，正在安装"
-                        is Updater.DownloadResult.Failed -> "下载失败"
+                        is Updater.DownloadResult.Progress ->
+                            stringResource(R.string.update_dl_progress)
+                        is Updater.DownloadResult.Done ->
+                            stringResource(R.string.update_dl_done)
+                        is Updater.DownloadResult.Failed ->
+                            stringResource(R.string.update_dl_failed)
                     },
                     style = AppType.heading,
                     color = p.ink,
@@ -61,7 +66,7 @@ internal fun UpdateDownloadBanner(
                 )
                 if (state is Updater.DownloadResult.Progress) {
                     Text(
-                        text = "取消",
+                        text = stringResource(R.string.common_cancel),
                         style = AppType.note,
                         color = p.inkSoft,
                         modifier = Modifier
@@ -93,7 +98,10 @@ internal fun UpdateDownloadBanner(
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(AppSpace.xs))
                         Text(
-                            text = "已下载 ${state.downloaded / 1024} KB",
+                            text = stringResource(
+                                R.string.update_dl_downloaded,
+                                state.downloaded / 1024,
+                            ),
                             style = AppType.note,
                             color = p.inkSoft,
                         )

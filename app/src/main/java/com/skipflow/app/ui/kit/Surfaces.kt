@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.skipflow.app.R
 import com.skipflow.app.ui.theme.AppShape
 import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppType
@@ -137,7 +139,7 @@ private fun BackBar(onBack: () -> Unit) {
         ) {
             Chevron(color = p.inkMuted, flipX = true)
             Spacer(Modifier.width(AppSpace.xs))
-            Text(text = "返回", style = AppType.body, color = p.ink)
+            Text(text = stringResource(R.string.common_back), style = AppType.body, color = p.ink)
         }
     }
 }

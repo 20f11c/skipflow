@@ -41,12 +41,33 @@ DramaDetector（内置兜底 + 规则引擎 + 横屏/橙条/上滑链策略）
 ## UI 层
 
 - `MainActivity.kt`：只负责主题外壳、系统栏样式与把 Intent 入口交给 `RootApp`。
-- `ui/RootApp.kt`：根组合函数，持有页面导航、订阅刷新、更新下载与弹窗状态。
+- `ui/RootApp.kt`：根组合函数，持有页面导航、更新下载、弹窗与系统状态；
+  订阅状态和动作委托给 `SubscriptionController`。
+- `state/SubscriptionController.kt`：订阅与规则源的单一状态入口（加载、检查/更新、
+  启用/自动更新、置顶、功能开关、添加/编辑、恢复官方源、一次性 toast/回调）；
+  内部使用 `RuleStore`、`RuleEngine`、`RuleSwitchStore`。
 - `ui/AppRoutes.kt`：路由字符串 ↔ Tab/页面映射（纯函数）。
 - `ui/AppActions.kt`：通用 UI 动作辅助函数。
-- `ui/components/`：通用业务组件（图标、更新下载横幅）。
-- `ui/home|subscribe|settings/`：各业务页面。
-- `ui/kit/`、`ui/theme/`：设计系统通用组件与令牌。
+- `ui/kit/V3.kt`：Bento 设计系统容器（`V3Container`、`V3Card`、`V3SectionLabel`、
+  `BrandMark`、`SourceIcon`、`CircleIconButton`、`ClickableToggle`、`V3Notice`、`V3Footnote`）。
+- `ui/components/`：通用业务组件（更新下载横幅等）；`components/source/SourceComponents.kt`
+  统一来源状态判定、元信息格式化和跨页 `CompactSourceRow`。
+- `ui/Overlays.kt`：浮动 Dock 底部导航（64dp 药丸、选中态胶囊）。
+- `ui/home/HomeScreen.kt`：Bento 首页（Hero 控制卡、今日跳过/平均响应/7 天趋势/权限、
+  我的应用磁贴、最近活动）。
+- `ui/subscribe/SubscribeScreen.kt`：按来源数量自适应展示——≤4 用磁贴网格，5–8 用常驻列表，
+  >8 用概览 + 「全部来源」管理页；支持置顶来源作为主卡。卡片组件在 `SubscribeComponents.kt`。
+- `ui/subscribe/SourceManagerScreen.kt`：全部来源管理（搜索、全部/生效中/已停用筛选、
+  多选批量开关与检查、单项置顶/入口）。
+- `ui/subscribe/SubscribeDetailScreen.kt`：订阅详情（规则包主卡、功能开关、规则与设备、置顶/移除）。
+- `ui/settings/SettingsScreen.kt`：外观分段、2×2 Bento 状态磁贴（诊断/更新/规则/已适配应用）与折叠关于卡；
+  分段/磁贴/设置行等私有组件在 `SettingsComponents.kt`。
+- `ui/theme/`：设计令牌（`Palette`、`GradientTokens`、`AppType`、`AppShape`、`AppSpace`）。
+  主卡与来源主卡的渐变统一走 `Palette.hero` / `Palette.sourceHero`。
+- 界面文案统一放在 `res/values/strings.xml`（按页面分组：`subscribe_*`、`source_*`、`mgr_*`、
+  `detail_*`、`settings_*`、`diag_*`、`log_*`、`add_*`、`rules_*`、`common_*`）；
+  `ui/` 下的 Compose 页面已不再硬编码中文文案。规则包数据中的 `label`/`description`
+  与用于匹配的 `exclude`/`excludeState` 属于数据，不在资源化范围内。
 
 ## 构建与测试
 

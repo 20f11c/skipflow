@@ -87,6 +87,11 @@ object AppShape {
     val field = RoundedCornerShape(12.dp)
     val segment = RoundedCornerShape(10.dp)
     val sheet = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    /** Bento 布局：主状态卡、应用磁贴、小卡片与悬浮 Dock。 */
+    val hero = RoundedCornerShape(26.dp)
+    val tile = RoundedCornerShape(22.dp)
+    val tileSmall = RoundedCornerShape(18.dp)
+    val dock = RoundedCornerShape(32.dp)
 }
 
 /** 间距 4 的倍数，页面里不写魔法数字。 */

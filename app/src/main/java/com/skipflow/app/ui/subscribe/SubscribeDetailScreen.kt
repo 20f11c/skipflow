@@ -1,12 +1,27 @@
 package com.skipflow.app.ui.subscribe
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,36 +30,44 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.skipflow.app.R
 import com.skipflow.app.rules.RulePackage
 import com.skipflow.app.rules.RuleSubscription
-import com.skipflow.app.ui.kit.Card
+import com.skipflow.app.rules.RuleSwitch
+import com.skipflow.app.ui.kit.Chevron
+import com.skipflow.app.ui.kit.CircleIconButton
+import com.skipflow.app.ui.kit.ClickableToggle
+import com.skipflow.app.ui.kit.CompactButton
 import com.skipflow.app.ui.kit.ConfirmDialog
-import com.skipflow.app.ui.kit.Divider
 import com.skipflow.app.ui.kit.Dot
-import com.skipflow.app.ui.kit.Footnote
-import com.skipflow.app.ui.kit.ListRow
-import com.skipflow.app.ui.kit.Notice
 import com.skipflow.app.ui.kit.Pill
 import com.skipflow.app.ui.kit.PrimaryButton
-import com.skipflow.app.ui.kit.Screen
-import com.skipflow.app.ui.kit.SectionLabel
-import com.skipflow.app.ui.kit.SwitchRow
+import com.skipflow.app.ui.kit.SourceIcon
 import com.skipflow.app.ui.kit.Tone
-import com.skipflow.app.ui.kit.rememberTapFeedback
+import com.skipflow.app.ui.kit.V3Card
+import com.skipflow.app.ui.kit.V3Container
+import com.skipflow.app.ui.kit.V3Footnote
+import com.skipflow.app.ui.kit.V3Notice
+import com.skipflow.app.ui.kit.V3SectionLabel
+import com.skipflow.app.ui.theme.AppShape
 import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppType
 import com.skipflow.app.ui.theme.LocalPalette
 import com.skipflow.app.util.relativeTime
 
 /**
- * 订阅详情。
- *
- * 顺序按「用户关心什么」排：先看它现在有没有生效，再看能对它做什么，
- * 版本号 / 包名 / 签名这些技术字段收进默认折叠的「高级信息」。
- * 移除是危险动作，放在页底、独立按钮、并走确认弹层。
+ * 订阅详情：v3 Bento 布局。
+ * 主 Tile（规则包）+ 双列开关 + 规则与设备列表，移除动作收到底部。
  */
 @Composable
 fun SubscriptionDetailScreen(
@@ -64,9 +87,10 @@ fun SubscriptionDetailScreen(
     onEdit: () -> Unit,
     onRemove: () -> Unit,
     bottomInset: Dp,
+    pinned: Boolean = false,
+    onPinToggle: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
-    val feedback = rememberTapFeedback()
     var confirmRemove by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
 
@@ -74,222 +98,544 @@ fun SubscriptionDetailScreen(
     val failed = sub.lastError != null
     val ruleCount = pkg?.rules?.size ?: sub.ruleCount
     val stateText = when {
-        !sub.enabled -> "已停用"
-        failed -> "更新失败"
-        else -> "生效中"
+        !sub.enabled -> stringResource(R.string.source_disabled)
+        failed -> stringResource(R.string.source_update_failed)
+        else -> stringResource(R.string.detail_state_active)
     }
+    val version = sub.version ?: pkg?.version
 
-    Screen(title = "订阅详情", onBack = onBack, bottomInset = bottomInset) {
-        Card {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(AppSpace.l),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = sub.name,
-                            style = AppType.title,
-                            color = p.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.width(AppSpace.s))
-                        Pill(text = if (official) "官方源" else "第三方源")
-                    }
-                    Spacer(Modifier.height(AppSpace.xs))
+    V3Container(bottomInset = bottomInset) {
+        // 顶栏
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircleIconButton(
+                icon = Icons.Outlined.ArrowBack,
+                label = stringResource(R.string.common_back),
+                onClick = onBack,
+            )
+            Text(
+                text = stringResource(R.string.detail_title),
+                style = AppType.heading,
+                color = p.ink,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+            if (onPinToggle != null) {
+                CompactButton(
+                    text = if (pinned) {
+                        stringResource(R.string.detail_pinned)
+                    } else {
+                        stringResource(R.string.detail_pin)
+                    },
+                    onClick = onPinToggle,
+                )
+            } else {
+                Spacer(Modifier.width(40.dp))
+            }
+        }
+
+        // 身份区
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SourceIcon(sub = sub, size = 56.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = sub.name,
+                    style = AppType.display,
+                    color = p.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Dot(
+                        color = when {
+                            !sub.enabled -> p.track
+                            failed -> p.danger
+                            else -> p.success
+                        },
+                        size = 6.dp,
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        text = prettyUrl(sub.url),
+                        text = stringResource(
+                            if (official) {
+                                R.string.detail_subtitle_official
+                            } else {
+                                R.string.detail_subtitle_third
+                            },
+                            stateText,
+                        ),
                         style = AppType.caption,
-                        color = p.inkMuted,
+                        color = if (failed) p.danger else p.inkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+            if (version != null) {
+                Spacer(Modifier.width(8.dp))
+                Pill(text = "v$version")
+            }
         }
 
-        // 方案 §5.2「规则详情」第一组：基本信息（名称、包名、版本、来源）
-        SectionLabel("规则信息")
-        Card {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(AppSpace.l),
-                verticalAlignment = Alignment.CenterVertically,
+        // Bento：规则包 Hero + 版本/来源
+        Row(
+            modifier = Modifier.fillMaxWidth().height(140.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1.55f)
+                    .fillMaxHeight()
+                    .clip(AppShape.tile)
+            .background(Brush.linearGradient(p.hero.colors))
+                    .padding(16.dp),
             ) {
-                Dot(
-                    color = when {
-                        !sub.enabled -> p.track
-                        failed -> p.danger
-                        else -> p.success
-                    },
-                    size = 9.dp,
-                )
-                Spacer(Modifier.width(AppSpace.m))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.detail_rule_package),
+                            style = AppType.note,
+                            color = Color.White.copy(alpha = 0.66f),
+                        )
+                        Spacer(Modifier.weight(1f))
+                        ClickableToggle(checked = sub.enabled, onCheckedChange = onToggle)
+                    }
+                    Spacer(Modifier.weight(1f))
                     Text(
-                        text = stateText,
-                        style = AppType.row,
-                        color = if (failed) p.danger else p.ink,
+                        text = if (sub.enabled) {
+                            stringResource(R.string.detail_enabled)
+                        } else {
+                            stringResource(R.string.source_disabled)
+                        },
+                        style = AppType.title.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
                     )
-                    Spacer(Modifier.height(AppSpace.xs))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = buildString {
-                            val v = sub.version ?: pkg?.version
-                            if (v != null) append("v").append(v).append(" · ")
-                            append("上次检查 ${relativeTime(sub.lastCheckedAt)}")
-                            if (ruleCount > 0) append(" · $ruleCount 条规则")
+                        text = if (sub.enabled) {
+                            stringResource(R.string.detail_rules_matching, ruleCount)
+                        } else {
+                            stringResource(R.string.detail_enable_to_match)
                         },
                         style = AppType.caption,
-                        color = p.inkMuted,
+                        color = Color.White.copy(alpha = 0.66f),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SmallInfoCard(
+                    label = stringResource(R.string.detail_version_label),
+                    value = version?.let { "v$it" } ?: "—",
+                    modifier = Modifier.weight(1f),
+                )
+                SmallInfoCard(
+                    label = stringResource(R.string.detail_source_label),
+                    value = stringResource(
+                        if (official) R.string.detail_official_builtin else R.string.detail_third_party_sub,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        if (pendingVersion != null) {
+            Spacer(Modifier.height(10.dp))
+            V3Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onUpdate),
+                background = p.tintSoft,
+                borderColor = p.tint.copy(alpha = 0.28f),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.detail_pending_update, pendingVersion),
+                            style = AppType.row,
+                            color = p.ink,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.detail_update_hint),
+                            style = AppType.caption,
+                            color = p.inkMuted,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.source_update_now),
+                        style = AppType.note.copy(fontWeight = FontWeight.SemiBold),
+                        color = p.tintText,
                     )
                 }
             }
         }
 
         if (failed) {
-            Spacer(Modifier.height(AppSpace.m))
-            Notice(text = "上次更新失败：${sub.lastError}", tone = Tone.Danger)
+            Spacer(Modifier.height(10.dp))
+            V3Notice(
+                text = stringResource(R.string.detail_last_update_failed, sub.lastError.orEmpty()),
+                tone = Tone.Danger,
+            )
         }
         if (pkg != null && pkg.warnings.isNotEmpty()) {
-            Spacer(Modifier.height(AppSpace.m))
-            Notice(text = pkg.warnings.joinToString("\n") { "· $it" }, tone = Tone.Danger)
+            Spacer(Modifier.height(10.dp))
+            V3Notice(text = pkg.warnings.joinToString("\n") { "· $it" }, tone = Tone.Danger)
         }
 
-        // 功能开关放详情页顶层：这是日常要切的东西，
-        // 藏在「查看/编辑规则」里要点两层，不合适。
+        // 功能开关
         val switches = pkg?.switches.orEmpty()
         if (switches.isNotEmpty()) {
-            SectionLabel("行为开关")
-            Card {
-                switches.forEachIndexed { index, sw ->
-                    if (index > 0) Divider()
-                    SwitchRow(
-                        title = sw.label,
-                        subtitle = sw.description.ifBlank { null },
-                        checked = switchStates[sw.id] ?: sw.defaultOn,
-                        onCheckedChange = { on -> onSwitchChange(sw.id, on) },
-                    )
+            Spacer(Modifier.height(AppSpace.l))
+            V3SectionLabel(
+                title = stringResource(R.string.detail_feature_switches),
+                trailing = stringResource(R.string.detail_instant_effect),
+            )
+            Spacer(Modifier.height(AppSpace.s))
+            switches.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pair.forEach { sw ->
+                        val on = switchStates[sw.id] ?: sw.defaultOn
+                        SwitchTile(
+                            sw = sw,
+                            checked = on,
+                            onCheckedChange = { on -> onSwitchChange(sw.id, on) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
+                Spacer(Modifier.height(10.dp))
             }
         }
 
-        // 方案 §5.2 第二组：行为开关（启用此源属于行为，不是更新策略）
-        SectionLabel("行为")
-        Card {
-            SwitchRow(
-                title = "启用此源",
-                subtitle = "关闭后它的规则立即失效，但配置保留",
-                checked = sub.enabled,
-                onCheckedChange = onToggle,
-            )
-        }
-
-        // 方案 §5.2 第三组：更新与缓存。
-        // 方案要求区分「检查更新」与「自动更新」，这里保持两个独立项。
-        SectionLabel("更新与缓存")
-        Card {
-            SwitchRow(
-                title = "自动检查更新",
-                subtitle = "启动与手动刷新时顺带拉取",
-                checked = sub.autoUpdate,
-                onCheckedChange = onAutoUpdateChange,
-            )
-            Divider()
-            ListRow(
-                title = "立即检查更新",
-                subtitle = "只比对版本，不会直接覆盖当前规则",
-                value = if (checking) "检查中…" else null,
-                onClick = onCheckNow,
-            )
-            if (pendingVersion != null) {
-                Divider()
-                ListRow(
-                    title = "更新到 v$pendingVersion",
-                    subtitle = "应用远端规则并覆盖本地缓存",
-                    valueTone = Tone.Ink,
-                    onClick = onUpdate,
+        // 规则与设备
+        Spacer(Modifier.height(AppSpace.m))
+        V3SectionLabel(title = stringResource(R.string.detail_rules_devices))
+        Spacer(Modifier.height(AppSpace.s))
+        V3Card {
+            Column(Modifier.fillMaxWidth()) {
+                DetailRow(
+                    title = stringResource(R.string.detail_current_version),
+                    subtitle = if (sub.lastCheckedAt > 0L) {
+                        stringResource(
+                            R.string.detail_checked_at,
+                            relativeTime(sub.lastCheckedAt),
+                        )
+                    } else {
+                        stringResource(R.string.detail_never_checked)
+                    },
+                    value = version?.let { "v$it" } ?: "—",
+                    onClick = null,
                 )
-            }
-            Divider()
-            ListRow(
-                title = "查看 / 编辑规则",
-                subtitle = "查看每条规则的判据与动作，可修改关键词",
-                onClick = onViewRules,
-            )
-            Divider()
-            ListRow(
-                title = "编辑订阅地址",
-                subtitle = "规则文件改名后在这里改 URL",
-                onClick = onEdit,
-            )
-        }
-
-        // 方案 §5.2 第四组：高级信息（URL、包名等不常用信息）
-        SectionLabel("高级信息")
-        Card {
-            ListRow(
-                title = "详情",
-                subtitle = "版本 · 包名 · 签名",
-                value = if (advanced) "收起" else "展开",
-                showChevron = false,
-                onClick = { advanced = !advanced },
-            )
-            if (advanced) {
-                Divider()
-                ListRow(
-                    title = "版本",
-                    value = sub.version ?: pkg?.version ?: "—",
-                    showChevron = false,
+                RowDivider()
+                DetailRow(
+                    title = stringResource(R.string.detail_update_source),
+                    subtitle = if (official) {
+                        stringResource(R.string.detail_use_builtin_official)
+                    } else {
+                        prettyUrl(sub.url)
+                    },
+                    value = stringResource(
+                        if (official) R.string.detail_official_builtin else R.string.detail_third_party_short,
+                    ),
+                    onClick = onEdit,
                 )
-                Divider()
-                ListRow(
-                    title = "最低 App 版本",
-                    value = pkg?.minAppVersion ?: sub.minAppVersion ?: "不限",
-                    showChevron = false,
-                )
-                Divider()
-                ListRow(
-                    title = "包名匹配",
-                    value = pkg?.packageName ?: "—",
-                    showChevron = false,
-                )
-                if (pkg?.signed == true || sub.signed) {
-                    Divider()
-                    ListRow(
-                        title = "来源签名",
-                        value = "官方签名",
-                        valueTone = Tone.Success,
-                        showChevron = false,
-                    )
+                RowDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.detail_auto_check),
+                            style = AppType.row,
+                            color = p.ink,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            stringResource(R.string.detail_auto_check_desc),
+                            style = AppType.caption,
+                            color = p.inkMuted,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    ClickableToggle(checked = sub.autoUpdate, onCheckedChange = onAutoUpdateChange)
                 }
+                RowDivider()
+                DetailRow(
+                    title = stringResource(R.string.detail_package_signature),
+                    subtitle = pkg?.packageName
+                        ?: stringResource(R.string.detail_no_pkg_info),
+                    value = if (advanced) {
+                        stringResource(R.string.common_collapse)
+                    } else {
+                        stringResource(R.string.common_expand)
+                    },
+                    showChevron = false,
+                    onClick = { advanced = !advanced },
+                )
+                if (advanced) {
+                    RowDivider()
+                    DetailRow(
+                        title = stringResource(R.string.detail_min_app_version),
+                        value = pkg?.minAppVersion
+                            ?: sub.minAppVersion
+                            ?: stringResource(R.string.detail_not_limited),
+                        onClick = null,
+                    )
+                    if (pkg?.signed == true || sub.signed) {
+                        RowDivider()
+                        DetailRow(
+                            title = stringResource(R.string.detail_source_signature),
+                            value = stringResource(R.string.detail_official_signature),
+                            valueColor = p.success,
+                            onClick = null,
+                        )
+                    }
+                }
+                RowDivider()
+                DetailRow(
+                    title = stringResource(R.string.detail_view_edit_rules),
+                    subtitle = stringResource(R.string.detail_view_edit_rules_desc),
+                    onClick = onViewRules,
+                )
             }
+            Spacer(Modifier.height(0.dp))
         }
 
-        Spacer(Modifier.height(AppSpace.xxl))
-        Column(modifier = Modifier.padding(horizontal = AppSpace.l)) {
-            PrimaryButton(
-                text = "移除规则源",
-                danger = true,
-                onClick = {
-                    feedback.strong()
-                    confirmRemove = true
-                },
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(AppShape.tileSmall)
+                .background(p.sunken)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = p.inkMuted,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.detail_privacy_note),
+                style = AppType.caption,
+                color = p.inkMuted,
             )
         }
-        Footnote("第三方源无需签名；规则只做声明式判据，不执行任何远程代码。")
+
+        Spacer(Modifier.height(AppSpace.l))
+        PrimaryButton(
+            text = if (checking) {
+                stringResource(R.string.detail_checking)
+            } else {
+                stringResource(R.string.detail_check_updates)
+            },
+            enabled = !checking,
+            onClick = onCheckNow,
+        )
+
+        Spacer(Modifier.height(AppSpace.s))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(AppShape.button)
+                .clickable(role = Role.Button) { confirmRemove = true }
+                .padding(vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.detail_remove_source),
+                style = AppType.note.copy(fontWeight = FontWeight.SemiBold),
+                color = p.danger,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        V3Footnote(stringResource(R.string.detail_footnote))
     }
 
     ConfirmDialog(
         visible = confirmRemove,
-        title = "移除「${sub.name}」？",
-        message = "移除后这个源的规则立即失效，已续播的统计不会被删除。",
-        confirmLabel = "移除",
+        title = stringResource(R.string.detail_remove_title, sub.name),
+        message = stringResource(R.string.detail_remove_message),
+        confirmLabel = stringResource(R.string.detail_remove_confirm),
         destructive = true,
         onConfirm = {
             confirmRemove = false
             onRemove()
         },
         onDismiss = { confirmRemove = false },
+    )
+}
+
+@Composable
+private fun SmallInfoCard(label: String, value: String, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    V3Card(modifier = modifier) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text(label, style = AppType.caption, color = p.inkMuted)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = value,
+                style = AppType.note.copy(fontWeight = FontWeight.SemiBold),
+                color = p.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchTile(
+    sw: RuleSwitch,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    val icon = when {
+        sw.id.contains("next", ignoreCase = true) ||
+            sw.label.contains("续播", ignoreCase = true) ||
+            sw.label.contains("下一集", ignoreCase = true) -> Icons.Filled.SkipNext
+        sw.id.contains("ad", ignoreCase = true) ||
+            sw.label.contains("广告", ignoreCase = true) -> Icons.Filled.FastForward
+        else -> Icons.Outlined.Sync
+    }
+    V3Card(
+        modifier = modifier.heightIn(min = 116.dp),
+        background = if (checked) p.tintSoft else p.card,
+        borderColor = if (checked) p.tint.copy(alpha = 0.35f) else p.hairline,
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(AppShape.tileSmall)
+                        .background(if (checked) p.tint else p.sunken),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (checked) p.onTint else p.inkMuted,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                ClickableToggle(checked = checked, onCheckedChange = onCheckedChange)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = sw.label,
+                style = AppType.row,
+                color = p.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = sw.description.ifBlank {
+                    if (checked) {
+                        stringResource(R.string.common_enabled)
+                    } else {
+                        stringResource(R.string.detail_switch_off)
+                    }
+                },
+                style = AppType.caption,
+                color = if (checked) p.tintText else p.inkMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** 详情行：标题 + 可选副标题 + 可选右侧值 + 可选箭头。 */
+@Composable
+private fun DetailRow(
+    title: String,
+    subtitle: String? = null,
+    value: String? = null,
+    valueColor: Color? = null,
+    showChevron: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = AppType.row, color = p.ink)
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = AppType.caption,
+                    color = p.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (value != null) {
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = value,
+                style = AppType.note.copy(fontWeight = FontWeight.Medium),
+                color = valueColor ?: p.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onClick != null && showChevron) {
+            Spacer(Modifier.width(4.dp))
+            Chevron(color = p.inkMuted, size = 10.dp)
+        }
+    }
+}
+
+@Composable
+private fun RowDivider() {
+    val p = LocalPalette.current
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(1.dp)
+            .background(p.hairline.copy(alpha = 0.7f)),
     )
 }
 

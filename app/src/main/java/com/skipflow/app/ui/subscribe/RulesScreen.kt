@@ -15,10 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.skipflow.app.R
 import com.skipflow.app.rules.RuleOverrideStore
 import com.skipflow.app.rules.RulePackage
 import com.skipflow.app.rules.RuleSpec
@@ -50,12 +52,17 @@ fun RulesScreen(
     onResetAll: () -> Unit,
     bottomInset: Dp,
 ) {
-    Screen(title = "规则内容", subtitle = subName, onBack = onBack, bottomInset = bottomInset) {
+    Screen(
+        title = stringResource(R.string.rules_title),
+        subtitle = subName,
+        onBack = onBack,
+        bottomInset = bottomInset,
+    ) {
         if (pkg == null) {
             Card {
                 Column(modifier = Modifier.padding(AppSpace.l)) {
                     Text(
-                        text = "规则包还没加载。回到订阅详情点「立即检查更新」即可。",
+                        text = stringResource(R.string.rules_not_loaded),
                         style = AppType.note,
                         color = LocalPalette.current.inkMuted,
                     )
@@ -64,7 +71,7 @@ fun RulesScreen(
             return@Screen
         }
 
-        SectionLabel("规则包", trailing = "v${pkg.version}")
+        SectionLabel(stringResource(R.string.rules_section_pkg), trailing = "v${pkg.version}")
         Card {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(AppSpace.l),
@@ -74,7 +81,7 @@ fun RulesScreen(
                     Text(text = pkg.name, style = AppType.row, color = LocalPalette.current.ink)
                     Spacer(Modifier.height(AppSpace.xs))
                     Text(
-                        text = "适配 ${pkg.packageName} · ${pkg.rules.size} 条规则",
+                        text = stringResource(R.string.rules_adapt_format, pkg.packageName, pkg.rules.size),
                         style = AppType.caption,
                         color = LocalPalette.current.inkMuted,
                     )
@@ -82,7 +89,7 @@ fun RulesScreen(
             }
         }
 
-        SectionLabel("规则列表")
+        SectionLabel(stringResource(R.string.rules_section_list))
         pkg.rules.forEachIndexed { index, rule ->
             RuleEditor(
                 rule = rule,
@@ -95,9 +102,9 @@ fun RulesScreen(
 
         Spacer(Modifier.height(AppSpace.xl))
         Column(modifier = Modifier.padding(horizontal = AppSpace.l)) {
-            SecondaryButton(text = "恢复全部原始规则", onClick = onResetAll)
+            SecondaryButton(text = stringResource(R.string.rules_reset_all), onClick = onResetAll)
         }
-        Footnote("编辑只保存在本机，不影响规则源；恢复原始规则会清除你在本机做的全部修改。")
+        Footnote(stringResource(R.string.rules_footnote))
     }
 }
 
@@ -132,7 +139,7 @@ private fun RuleEditor(
                     Spacer(Modifier.height(AppSpace.xs))
                     Text(
                         text = "${rule.type} → ${rule.action}" +
-                            if (edited) " · 已编辑" else "",
+                            if (edited) stringResource(R.string.rules_edited_suffix) else "",
                         style = AppType.caption,
                         color = if (edited) p.tintText else p.inkMuted,
                     )
@@ -141,25 +148,25 @@ private fun RuleEditor(
 
             if (expanded) {
                 Spacer(Modifier.height(AppSpace.m))
-                Text(text = "包含任一（每行一个）", style = AppType.caption, color = p.inkMuted)
+                Text(text = stringResource(R.string.rules_field_any_label), style = AppType.caption, color = p.inkMuted)
                 Spacer(Modifier.height(AppSpace.xs))
                 Field(
                     value = anyText,
                     onValueChange = { anyText = it },
-                    placeholder = "留空表示不修改",
+                    placeholder = stringResource(R.string.rules_placeholder_unchanged),
                 )
                 Spacer(Modifier.height(AppSpace.m))
-                Text(text = "正则（每行一个）", style = AppType.caption, color = p.inkMuted)
+                Text(text = stringResource(R.string.rules_field_regex_label), style = AppType.caption, color = p.inkMuted)
                 Spacer(Modifier.height(AppSpace.xs))
                 Field(
                     value = regexText,
                     onValueChange = { regexText = it },
-                    placeholder = "留空表示不修改",
+                    placeholder = stringResource(R.string.rules_placeholder_unchanged),
                 )
                 Spacer(Modifier.height(AppSpace.m))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     SecondaryButton(
-                        text = "取消",
+                        text = stringResource(R.string.common_cancel),
                         onClick = {
                             anyText = (override?.any ?: rule.any).joinToString("\n")
                             regexText = (override?.regex ?: rule.regex).joinToString("\n")
@@ -169,7 +176,7 @@ private fun RuleEditor(
                     )
                     Spacer(Modifier.width(AppSpace.m))
                     PrimaryButton(
-                        text = "保存",
+                        text = stringResource(R.string.common_save),
                         onClick = {
                             onSave(
                                 rule.id,
@@ -183,7 +190,14 @@ private fun RuleEditor(
                 }
             } else {
                 Spacer(Modifier.height(AppSpace.s))
-                SecondaryButton(text = if (edited) "修改关键词" else "编辑关键词", onClick = { expanded = true })
+                SecondaryButton(
+                    text = if (edited) {
+                        stringResource(R.string.rules_edit_keywords)
+                    } else {
+                        stringResource(R.string.rules_edit_keywords_initial)
+                    },
+                    onClick = { expanded = true },
+                )
             }
         }
     }
