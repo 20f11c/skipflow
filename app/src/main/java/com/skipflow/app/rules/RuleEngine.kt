@@ -69,13 +69,16 @@ object RuleEngine {
     private var switchDefaults: Map<String, Boolean> = emptyMap()
 
     /**
-     * ruleId → (文案指纹, 首次见到的时间)，用于 confirmMs 持久确认。
+     * ruleId → 该规则本轮连续命中的起始时刻，用于 confirmMs 确认。
      *
-     * 指纹用 `hashCode + 长度` 而不是整段字符串：原来每个规则都存一份
-     * 766 字符的 pageText 做整串比较，既占内存、比较也慢。判断「是不是同一屏」
-     * 用指纹完全够 —— 万一撞上（概率极低），后果只是多等一个确认周期，不会误动作。
+     * 只看「这条规则的条件是否连续成立」，不再用整页 pageText 的指纹：
+     * 抖音点赞数、播放/暂停、推荐人数每秒都在变，整页文案几乎每次都不同，
+     * 指纹一变就把确认计时清零，导致判据一直命中却永远等不满 confirmMs。
      */
-    private val confirmSince = HashMap<String, Pair<Long, Long>>()
+    private val confirmSince = HashMap<String, Long>()
+
+    /** 本次扫描中判据仍然命中的规则 id；未命中的在扫描结束时清掉计时。 */
+    private val matchedInScan = HashSet<String>()
 
     /**
      * 上一轮匹配里，离「确认满足」还差多久（毫秒）；0 表示没有等待中的规则。
@@ -152,6 +155,23 @@ object RuleEngine {
         frameH: Int,
         fgPkg: String,
     ): DramaAction? {
+        matchedInScan.clear()
+        try {
+            return matchInternal(ctx, nodes, pageText, frameW, frameH, fgPkg)
+        } finally {
+            // 只有本轮仍命中的规则才保留确认计时；条件消失就重新计时。
+            confirmSince.keys.retainAll(matchedInScan)
+        }
+    }
+
+    private fun matchInternal(
+        ctx: Context,
+        nodes: List<AccessibilityNodeInfo>,
+        pageText: String,
+        frameW: Int,
+        frameH: Int,
+        fgPkg: String,
+    ): DramaAction? {
         if (frameW <= 0 || frameH <= 0) return null
         val all = compiledRules(ctx)
         if (all.isEmpty()) return null
@@ -189,6 +209,7 @@ object RuleEngine {
             if (landscape && spec.action.startsWith("swipe")) continue
 
             val hit = evaluate(spec, rule.regexes, nodes, pageText, frameW, frameH) ?: continue
+            matchedInScan += spec.id
             // 记下第一次判据命中的时刻，供检测器算响应耗时
             if (firstHitAt == 0L) firstHitAt = SystemClock.uptimeMillis()
 
@@ -196,7 +217,7 @@ object RuleEngine {
             // 用来吃掉「广告→正剧」那种只闪 400ms 的过渡帧。
             // 稀疏树除外：检测器那边已经有一份 800ms 确认，重复计时会变 1.6s。
             if (spec.confirmMs > 0 && spec.id != "sparse-fallback" &&
-                !confirmHeld(spec.id, pageText, spec.confirmMs)
+                !confirmHeld(spec.id, spec.confirmMs)
             ) {
                 // 记下还要等多久，让检测器安排一次精准重扫。
                 // 判据命中了、只是确认没等够 —— 这时如果直接 return，
@@ -301,37 +322,27 @@ object RuleEngine {
 
     /** 距离该规则确认满足还差多少毫秒；没在计时中返回 [confirmMs]（即需重新开始）。 */
     private fun confirmRemainMs(ruleId: String, confirmMs: Long): Long {
-        val prev = confirmSince[ruleId] ?: return confirmMs
-        val elapsed = SystemClock.elapsedRealtime() - prev.second
+        val first = confirmSince[ruleId] ?: return confirmMs
+        val elapsed = SystemClock.elapsedRealtime() - first
         return (confirmMs - elapsed).coerceAtLeast(0L)
     }
 
-    /** 页面文案的指纹：hashCode 拼上长度，几乎不会碰撞，又不用存整串。 */
-    private fun fingerprintOf(pageText: String): Long =
-        (pageText.hashCode().toLong() shl 32) or (pageText.length.toLong() and 0xFFFFFFFFL)
-
     /**
-     * 同一段文案连续保持够时长才算命中；文案一变就重新计时。
+     * 同一规则条件连续成立够时长才算命中；条件消失就重新计时。
      *
-     * **重要前提**：调用间隔由检测器的节流决定（内容事件最少隔 350ms 一次），
-     * 也就是说「又扫到一次」本身已经证明了文案持续存在。
-     *
-     * 早先的实现要求「首帧记录 + 再等够 confirmMs」，于是 400ms 的确认
-     * 实际要等两次扫描（≥700ms），500ms 的要 ≥850ms —— 白白多一倍。
-     * 现在改成：只要文案没变，就用「首帧到现在」的真实时长判断，
-     * 一次扫描也能过（首次记录时差值从 0 开始，若 confirmMs 小于扫描间隔，
-     * 第二次扫到就直接满足）。响应因此快一个扫描周期。
+     * 计时起点是首次命中，之后每次扫描只要该规则仍然命中就继续累计，
+     * 不再受整页文案里无关内容（点赞数、播放/暂停按钮等）变化影响 ——
+     * 之前用整页 pageText 指纹，这些高频变化每帧都把确认清零，
+     * 表现为「判据命中，等确认 400ms」反复打印却永远不执行。
      */
-    private fun confirmHeld(ruleId: String, pageText: String, confirmMs: Long): Boolean {
+    private fun confirmHeld(ruleId: String, confirmMs: Long): Boolean {
         val now = SystemClock.elapsedRealtime()
-        val fp = fingerprintOf(pageText)
-        val prev = confirmSince[ruleId]
-        if (prev == null || prev.first != fp) {
-            confirmSince[ruleId] = fp to now
-            // 文案刚变：除非规则要求 0 确认，否则至少要看一眼它是否稳住
+        val first = confirmSince[ruleId]
+        if (first == null) {
+            confirmSince[ruleId] = now
             return confirmMs <= 0L
         }
-        if (now - prev.second >= confirmMs) {
+        if (now - first >= confirmMs) {
             confirmSince.remove(ruleId)
             return true
         }
