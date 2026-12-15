@@ -281,9 +281,10 @@ fun RootApp(
                     }
                 },
                 weeklyBars = run {
-                    val rows = StatsStore.rows(ctx)
-                    val max = (rows.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
-                    rows.take(7).map { it.count.toFloat() / max }
+                    // 7 天趋势：按天汇总的次数，归一化给卡片画柱状图。
+                    val daily = StatsStore.dailyTotals(ctx)
+                    val max = (daily.maxOrNull() ?: 0).coerceAtLeast(1)
+                    daily.map { it.toFloat() / max }
                 },
                 statsFootnote = buildString {
                     append(ctx.getString(R.string.stats_today_count, totalToday))

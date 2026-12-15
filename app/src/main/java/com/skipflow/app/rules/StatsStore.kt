@@ -114,22 +114,43 @@ object StatsStore {
         prefs(ctx).getLong(KEY_LAST, 0L)
     }.getOrDefault(0L)
 
+    /**
+     * 最近 7 天（含今天）每天的触发次数，按时间从早到晚排列。
+     *
+     * 首页「7 天趋势」需要的是**按天**的计数，而不是按 App 汇总的排行；
+     * 原来直接拿 [rows]（按包名聚合、按次数降序）当趋势数据，画出来其实是
+     * 「用量最多的 7 个 App」配上了星期标签，与标题含义不符。
+     */
+    fun dailyTotals(ctx: Context): List<Int> = runCatching {
+        val p = prefs(ctx)
+        val byDay = HashMap<String, Int>()
+        for ((key, value) in p.all) {
+            if (!key.startsWith(DAY_PREFIX)) continue
+            val day = key.removePrefix(DAY_PREFIX).substringBefore(':')
+            byDay[day] = (byDay[day] ?: 0) + ((value as? Number)?.toInt() ?: 0)
+        }
+        orderedDayKeys(WINDOW_DAYS).map { byDay[it] ?: 0 }
+    }.getOrDefault(List(WINDOW_DAYS) { 0 })
+
     // -------------------------------------------------------------- 时间键
+
+    /** 最近 [days] 天的日期键，从最早到最新（最后一个是今天）。 */
+    private fun orderedDayKeys(days: Int): List<String> {
+        val cal = Calendar.getInstance()
+        val keys = ArrayList<String>(days)
+        repeat(days) {
+            keys += dayKey(cal.timeInMillis)
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return keys.reversed()
+    }
 
     /**
      * 最近 7 天的日期键集合。
      *
      * 用 Calendar 逐天回退而不是「now - n*86400000」：夏令时地区按毫秒退会让某一天重复或缺失。
      */
-    private fun recentDayKeys(): Set<String> {
-        val cal = Calendar.getInstance()
-        val set = HashSet<String>(WINDOW_DAYS)
-        repeat(WINDOW_DAYS) {
-            set += dayKey(cal.timeInMillis)
-            cal.add(Calendar.DAY_OF_YEAR, -1)
-        }
-        return set
-    }
+    private fun recentDayKeys(): Set<String> = orderedDayKeys(WINDOW_DAYS).toHashSet()
 
     /** 本地日期。SimpleDateFormat 不是线程安全的，每次新建（一天调几次，代价可忽略）。 */
     private fun dayKey(at: Long): String =
