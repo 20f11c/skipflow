@@ -164,7 +164,7 @@ class AutoPlayAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(syncTicker)
-        detector?.stopWatchdog()
+        detector?.release()
         detector = null
         // 只在"被销毁的正是当前实例"时才清状态：系统重新绑定时可能先建新实例再销毁旧实例，
         // 无条件清空会让 UI 一直停在"等待服务连接"。

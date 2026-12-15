@@ -143,12 +143,14 @@ flowchart LR
 ## 项目结构
 
 ```text
+core/rules/              纯 Kotlin 规则核心（版本比较、规则包解析、节点求值，含 JVM 单测）
 app/                     Android 客户端（Kotlin + Compose）
-  accessibility/         无障碍服务、检测引擎、看门狗、内置规则（仅红果兜底）
-  rules/                 规则拉取/校验/缓存、匹配引擎、订阅持久化、开关、统计
-  ui/                    首页 / 订阅 / 设置 / 诊断 / 日志 / 赞赏
+  accessibility/         无障碍服务、检测编排、看门狗、广告上滑链/橙条探测/横屏分类、节点树读取
+  rules/                 规则拉取/缓存、匹配引擎适配、订阅持久化、开关、统计（解析与求值在 core/rules）
+  ui/                    RootApp 导航外壳 + AppRoutes/AppActions + 各页面分包
   ui/theme/              设计令牌（颜色、字阶、形状、间距）
   ui/kit/                通用组件（Screen/Card/ListRow/Switch/Sheet…）
+  ui/home/ subscribe/ settings/ components/   首页 / 订阅 / 设置诊断日志 / 通用业务组件
   updater/               应用内更新：检查 Release、带进度下载、拉起安装
 capture/                 无障碍数据采集器（独立 App，悬浮条标记 + 节点树落盘）
 rules/                   官方规则包（红果、抖音）
@@ -156,6 +158,7 @@ site/                    官网单页（GitHub Pages，纯静态、无构建）
 scripts/release_notes.py 从 CHANGELOG 提取发行说明
 CHANGELOG.md             正式版发行说明（CI 发布时读取）
 docs/rules-schema.md     规则包标准
+docs/architecture.md     当前模块划分、依赖方向与测试命令
 docs/douyin-feature-report.md  抖音广告特征实测（100 屏标注数据）
 docs/assets/             赞赏码等图片
 ```

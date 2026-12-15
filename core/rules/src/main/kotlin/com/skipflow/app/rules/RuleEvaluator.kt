@@ -1,0 +1,197 @@
+package com.skipflow.app.rules
+
+/**
+ * 纯 JVM 的规则判据求值器。
+ *
+ * 这里只负责「这条规则是否命中、命中后做什么动作」，不处理限流、持久确认、
+ * 订阅缓存与规则来源。护栏与动作执行留在 Android 侧适配器，保持既有行为。
+ * 求值顺序与原 RuleEngine.evaluate 完全一致：
+ * require -> requireState -> minPageTextLen -> minNodes -> exclude -> excludeState -> 类型判据。
+ */
+object RuleEvaluator {
+
+    fun actionKindOf(action: String): RuleActionKind? = when (action) {
+        "swipeUp" -> RuleActionKind.SWIPE_UP
+        "swipeDown" -> RuleActionKind.SWIPE_DOWN
+        "click" -> RuleActionKind.CLICK
+        "back" -> RuleActionKind.BACK
+        else -> null
+    }
+
+    fun evaluate(
+        spec: RuleSpec,
+        regexes: List<Regex>,
+        nodes: List<RuleNode>,
+        pageText: String,
+        frameW: Int,
+        frameH: Int,
+    ): RuleEvaluation? {
+        val action = actionKindOf(spec.action) ?: return null
+
+        if (spec.require.isNotEmpty() &&
+            !spec.require.all { it.isNotBlank() && pageText.contains(it) }
+        ) return null
+
+        if (spec.requireState.isNotBlank() && !matchNodeStateNamed(spec.requireState, nodes)) {
+            return null
+        }
+
+        if (spec.minPageTextLen >= 0 && pageText.length < spec.minPageTextLen) return null
+        if (spec.minNodes >= 0 && nodes.size < spec.minNodes) return null
+
+        if (spec.exclude.any { it.isNotBlank() && pageText.contains(it) }) return null
+        if (spec.excludeState.isNotBlank() && matchNodeStateNamed(spec.excludeState, nodes)) {
+            return null
+        }
+
+        when (spec.type) {
+            "pageText" -> if (!matchText(spec, regexes, pageText)) return null
+            "viewId" -> if (!matchViewId(spec, nodes)) return null
+            "className" -> if (!matchClassName(spec, nodes, pageText)) return null
+            "sparse" -> if (!matchSparse(spec, nodes, pageText)) return null
+            "adBadge" -> if (!matchAdBadge(spec, nodes, frameW, frameH)) return null
+            "nodeState" -> if (!matchNodeState(spec, nodes)) return null
+            "clickText" -> {
+                val targetId = clickTarget(spec, nodes, frameW, frameH) ?: return null
+                return RuleEvaluation(RuleActionKind.CLICK, targetId)
+            }
+            else -> return null
+        }
+        return RuleEvaluation(action, null)
+    }
+
+    private fun matchText(spec: RuleSpec, regexes: List<Regex>, pageText: String): Boolean {
+        val anyHit = spec.any.any { it.isNotBlank() && pageText.contains(it) }
+        if (anyHit && spec.any.isNotEmpty()) return true
+        val regexHit = regexes.any { r ->
+            runCatching { r.containsMatchIn(pageText) }.getOrDefault(false)
+        }
+        if (regexHit && regexes.isNotEmpty()) return true
+        if (spec.contains.isEmpty() && spec.any.isEmpty() && spec.regex.isEmpty()) return false
+        return spec.contains.all { pageText.contains(it) } && spec.contains.isNotEmpty()
+    }
+
+    private fun matchViewId(spec: RuleSpec, nodes: List<RuleNode>): Boolean {
+        if (spec.any.isEmpty()) return false
+        return nodes.any { node ->
+            val id = node.viewId ?: return@any false
+            spec.any.any { it.isNotBlank() && id.endsWith(it) }
+        }
+    }
+
+    private fun matchClassName(
+        spec: RuleSpec,
+        nodes: List<RuleNode>,
+        pageText: String,
+    ): Boolean {
+        if (spec.any.isEmpty()) return false
+        if (spec.maxPageTextLen >= 0 && pageText.length > spec.maxPageTextLen) return false
+        return nodes.any { node ->
+            val cls = node.className ?: return@any false
+            spec.any.any { it.isNotBlank() && cls.contains(it) }
+        }
+    }
+
+    private fun matchNodeState(spec: RuleSpec, nodes: List<RuleNode>): Boolean =
+        matchNodeStateNamed(spec.state, nodes)
+
+    private fun matchNodeStateNamed(stateName: String, nodes: List<RuleNode>): Boolean {
+        if (stateName.isBlank()) return false
+        return nodes.any { node ->
+            when (stateName) {
+                "editable" -> node.isEditable
+                "clickable" -> node.isClickable
+                "scrollable" -> node.isScrollable
+                "checkable" -> node.isCheckable
+                "selected" -> node.isSelected
+                "focused" -> node.isFocused
+                else -> false
+            }
+        }
+    }
+
+    private fun matchSparse(
+        spec: RuleSpec,
+        nodes: List<RuleNode>,
+        pageText: String,
+    ): Boolean {
+        if (spec.maxNodes >= 0 && nodes.size > spec.maxNodes) return false
+        if (spec.maxPageTextLen >= 0 && pageText.length > spec.maxPageTextLen) return false
+        if (hasPlaybackControls(pageText)) return false
+        return true
+    }
+
+    private fun hasPlaybackControls(text: String): Boolean {
+        if (PLAYBACK_KEYWORDS.any { text.contains(it) }) return true
+        return EPISODE_PATTERN.containsMatchIn(text)
+    }
+
+    private fun matchAdBadge(
+        spec: RuleSpec,
+        nodes: List<RuleNode>,
+        frameW: Int,
+        frameH: Int,
+    ): Boolean {
+        return nodes.any { node ->
+            val text = node.text + node.contentDescription
+            if (!text.contains("广告")) return@any false
+            if (spec.region != "topRight") return@any true
+            val rect = node.bounds() ?: return@any false
+            rect.right > frameW * 0.6f && rect.top < frameH * 0.3f
+        }
+    }
+
+    private fun clickTarget(
+        spec: RuleSpec,
+        nodes: List<RuleNode>,
+        frameW: Int,
+        frameH: Int,
+    ): Int? {
+        if (spec.any.isEmpty()) return null
+        val maxW = if (spec.maxWidthRatio > 0f) frameW * spec.maxWidthRatio else frameW.toFloat()
+        val maxH = if (spec.maxHeightRatio > 0f) frameH * spec.maxHeightRatio else frameH.toFloat()
+        for (node in nodes) {
+            val text = node.text
+            val desc = node.contentDescription
+            if (!spec.any.any { it.isNotBlank() && (text.contains(it) || desc.contains(it)) }) continue
+            val rect = node.bounds() ?: continue
+            if (isOversizedClickTarget(rect, frameW, frameH)) continue
+            if (rect.width > maxW || rect.height > maxH) continue
+            val target = clickableSelfOrAncestor(node, frameW, frameH) ?: continue
+            return target.nodeId
+        }
+        return null
+    }
+
+    private fun clickableSelfOrAncestor(
+        node: RuleNode,
+        frameW: Int,
+        frameH: Int,
+    ): RuleNode? {
+        var cur: RuleNode? = node
+        var depth = 0
+        while (cur != null && depth < 3) {
+            if (cur.isClickable && cur.isEnabled) {
+                val rect = cur.bounds()
+                if (rect != null && !isOversizedClickTarget(rect, frameW, frameH)) return cur
+            }
+            cur = cur.parent
+            depth++
+        }
+        return null
+    }
+
+    /** 与 DramaRules.isOversizedClickTarget 相同：面积 ≥ 屏幕 60% 视为整页容器。 */
+    fun isOversizedClickTarget(rect: RuleBounds, frameW: Int, frameH: Int): Boolean {
+        if (frameW <= 0 || frameH <= 0) return false
+        val area = rect.width.toLong() * rect.height.toLong()
+        val screen = frameW.toLong() * frameH.toLong()
+        return area * 10 >= screen * 6
+    }
+
+    private val PLAYBACK_KEYWORDS = listOf(
+        "倍速", "选集", "暂停", "播放", "进度条",
+        "弹幕", "评论", "点赞", "收藏", "分享",
+    )
+    private val EPISODE_PATTERN = Regex("第.{1,3}集")
+}

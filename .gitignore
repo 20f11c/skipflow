@@ -38,3 +38,5 @@ keystore/
 # 根目录的临时抓图与 ui dump 不入库
 /*.png
 /*.xml
+
+/core/rules/build

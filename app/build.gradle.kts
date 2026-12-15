@@ -162,6 +162,7 @@ androidComponents {
 }
 
 dependencies {
+    implementation(project(":core:rules"))
     implementation("androidx.core:core-ktx:1.18.0")
     implementation("androidx.activity:activity-compose:1.13.0")
 
@@ -176,4 +177,6 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    // RuleParser 单测在本地 JVM 跑，需要使用真实 org.json 实现而非 Android stub
+    testImplementation("org.json:json:20240303")
 }
