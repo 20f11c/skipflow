@@ -255,9 +255,9 @@ Snapshot 继续采用一行一个完整对象的 JSONL 形式。V3 的 Snapshot 
 ```
 
 页面标签枚举：
-- `ad)：当前 Snapshot 所代表的页面状态是广告。
-- `not_ad)：当前 Snapshot 所代表的页面状态不是广告。
-- `uncertain)：无法可靠判断，不参与页面二分类损失。
+- `ad`：当前 Snapshot 所代表的页面状态是广告。
+- `not_ad`：当前 Snapshot 所代表的页面状态不是广告。
+- `uncertain`：无法可靠判断，不参与页面二分类损失。
 
 手动标记“当前页面是广告”必须绑定当前可见且已成功保存的 Snapshot，不能只写一个没有快照锚点的 Scene 标签。
 
@@ -281,7 +281,7 @@ Snapshot 继续采用一行一个完整对象的 JSONL 形式。V3 的 Snapshot 
 ```
 
 约束：
-- `startSeq <= endSeq)，且两个边界都必须存在于该 Scene。
+- `startSeq <= endSeq`，且两个边界都必须存在于该 Scene。
 - Segment 不得跨 Scene 或跨包名。
 - Segment 代表标注者确认的状态区间，不意味着区间内每一帧都必然完全相同；如果中间存在已知状态变化，应拆分为多个 Segment。
 - 仅当用户明确选择“从当前时刻开始标记一段广告”时，才创建开放中的标注操作；结束时必须由用户明确结束或按清晰定义的交互规则收尾。
@@ -306,9 +306,9 @@ Snapshot 继续采用一行一个完整对象的 JSONL 形式。V3 的 Snapshot 
 ```
 
 节点标签枚举：
-- `ad_related)：节点与广告内容或广告行为相关。
-- `not_ad_related)：已确认与广告无关。
-- `unknown)：未标注或无法判断，不参与节点损失。
+- `ad_related`：节点与广告内容或广告行为相关。
+- `not_ad_related`：已确认与广告无关。
+- `unknown`：未标注或无法判断，不参与节点损失。
 
 节点标签必须引用具体 Snapshot 和该快照中的节点索引。节点数组不得重排。节点“广告相关”不等于“可点击”或“可执行操作”；V3 不训练操作目标分类。
 
@@ -378,7 +378,7 @@ Dataset Builder 必须先校验原始实体，再生成训练样本。
 - Snapshot 标签 `not_ad` -> `pageTarget=0`。
 - Snapshot 标签 `uncertain` -> 页面 mask=0。
 - Segment 标签按闭区间映射到该 Scene 对应 seq 的 Snapshot；未覆盖 Snapshot 不自动产生标签。
-- Node 标签映射为 `nodeTargets`：`ad_related=1`、`not_ad_related=0)、`unknown=-1`；`nodeMask` 仅对明确标注的节点置 1。
+- Node 标签映射为 `nodeTargets`：`ad_related=1`、`not_ad_related=0`、`unknown=-1`；`nodeMask` 仅对明确标注的节点置 1。
 - Scene 备注“曾出现广告”不映射为 pageTarget。
 - 页面级标签不自动扩展为节点标签。
 
@@ -525,3 +525,303 @@ Dataset Builder 必须先校验原始实体，再生成训练样本。
 - `docs/collector-v2-spec.md`：历史 V2 规范；V3 冲突项以本文为准。
 - `docs/ai-dataset-and-training.md`：训练数据映射和拆分原则；标注粒度及标签语义以本文为准。
 - `docs/ai-model-architecture.md`：模型结构和推理边界；本文只定义采集与标注输入协议。
+
+
+## 16. V3.1 通用采集调度协议
+
+### 16.1 设计目标
+
+采集必须在不了解目标应用业务规律的情况下正常工作。应用是否存在视频、广告定时出现机制或特定页面结构，不得成为采集功能成立的前提。
+
+采集调度采用“持续监测、按需保存”：
+- 监测：在采集条件有效时，按调度策略读取当前窗口和节点树，判断是否有值得进一步处理的变化。
+- 保存：只有满足快照保存条件时，才生成并持久化 Snapshot。
+- 监测频率与快照保存频率是两个独立参数，不得将每次 Accessibility 事件都直接转换为 Snapshot。
+- 内容识别失败、内容类型未知或策略插件不可用，不得阻止通用 Snapshot 采集。
+
+### 16.2 采集触发来源
+
+统一处理两类触发：
+1. Accessibility 事件：窗口状态、窗口内容、滚动、窗口集合等事件。事件仅作为“可能发生变化”的提示，不直接代表页面变化或内容切换。
+2. 定时检测：用于弥补事件缺失或不完整。定时检测必须受前台应用、窗口归属、白名单和服务状态约束。
+
+事件应进行合并与去抖，避免短时间内大量重复事件触发并发节点树遍历。所有采集任务经单一调度器串行化或受控限并发；同一窗口同一时刻最多存在一个有效采集任务。旧任务结果过期时丢弃，不得覆盖较新的窗口状态。
+
+### 16.3 初始调度参数
+
+以下仅为第一轮设备实验起点，不是跨设备、跨应用的固定承诺：
+- 进入有效白名单应用：立即执行一次采集。
+- 稳定页面的周期检查：初始尝试 3～5 秒。
+- 收到有效内容变化事件：合并事件后尽快检查。
+- 疑似内容切换或页面高变化阶段：临时缩短检查间隔。
+- 长时间稳定：逐步延长检查间隔，但必须有最大间隔上限。
+- 失去采集资格：立即取消后续检测并关闭 Scene。
+
+实际参数应由设备实测决定，并在配置/质量报告中记录策略版本和参数版本。不得把“每秒一次”作为所有应用的永久默认值。
+
+### 16.4 Snapshot 保存条件
+
+满足以下任一条件时，可以保存新 Snapshot：
+- 首次进入目标应用或新窗口状态需要建立基线；
+- 节点树的稳定特征发生有意义变化；
+- 页面/内容切换被确认或高度怀疑，需要保留变化前后的状态；
+- 用户执行手动标注，要求采集当前状态；
+- 明确配置的低频心跳快照到期，且该快照对还原状态有价值。
+
+仅播放进度、时钟、倒计时、动画或其他高频易变字段变化时，默认不应持续生成快照。变化比较必须使用版本化的规范化特征，不能为了去重而修改原始节点树。
+
+### 16.5 采集任务有效性
+
+每次采集开始和完成时均应校验：
+- AccessibilityService 仍处于有效状态；
+- 当前前台包名仍在白名单；
+- 窗口 ID 与窗口所属包名仍匹配；
+- Scene 仍处于 open 状态；
+- 采集任务的窗口/场景代次没有过期。
+
+任何校验失败都应丢弃本次结果，不得将跨窗口、跨应用或过期节点树写入当前 Scene。
+
+## 17. V3.1 内容会话与内容变化检测
+
+### 17.1 ContentSession 的定位
+
+ContentSession 是可选的派生关联实体，用于把同一 Scene 内可能属于同一内容单元的 Snapshot 组织在一起。它不是 Snapshot 的替代品，不是广告标签，也不是采集正确性的前提。
+
+不同应用的内容单元可以是视频、剧集、商品详情、文章、帖子、信息流条目或 unknown。不得把 Video 作为通用核心实体。
+
+### 17.2 ContentSession 生命周期
+
+- Scene 创建后可以暂时没有 ContentSession。
+- 当通用检测器获得足够证据时，创建 ContentSession 并关联后续 Snapshot。
+- 内容切换被确认时，关闭旧 ContentSession，并创建新 ContentSession。
+- 广告浮层、广告卡片、播放器控件、播放进度或局部刷新本身不得自动创建新 ContentSession。
+- 内容身份不确定时，Snapshot 的 contentId 可以为空；采集和保存仍必须继续。
+- ContentSession 不得跨 Scene 或跨包名。
+- 内容关联可在离线阶段重新计算；修订应保留版本和来源，不能改写原始 Snapshot。
+
+### 17.3 建议字段
+
+ContentSession 文件建议使用独立 schema 版本，初始结构如下：
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "content_uuid",
+  "sceneId": "scene_uuid",
+  "pkg": "com.example.target",
+  "contentType": "video",
+  "fingerprint": "versioned_fingerprint",
+  "identityConfidence": 0.0,
+  "startSeq": 10,
+  "endSeq": null,
+  "status": "active",
+  "detectionSource": "generic",
+  "detectorVersion": "content-detector-v1"
+}
+```
+
+字段约束：
+- contentType 只描述内容形态，可用值包括 video、drama_episode、product、article、feed_item、unknown；枚举允许后续扩展。
+- fingerprint 必须带算法/特征版本，不能只存一个无法解释的散列值。
+- identityConfidence 是内容身份判断的内部置信度，不是广告概率，也不能直接作为自动操作许可。
+- detectionSource 记录 generic 或具体策略标识；不得将包名硬编码规则伪装成通用判断。
+- startSeq/endSeq 使用所属 Scene 的 Snapshot 序号；endSeq 为空表示当前仍开放。
+- 同一 Snapshot 最多关联一个当前有效的主 ContentSession；无法确定时不关联。
+
+### 17.4 内容身份特征
+
+通用检测器可以组合使用：
+- 稳定文本：标题、剧集名称、商品名称、文章标题、作者等；
+- 稳定节点属性：resource-id、class、节点层级和容器结构；
+- 内容布局：主要内容区域、关键节点位置和容器结构；
+- 变化过程：页面跳转、滚动、核心文本变化、内容容器替换等。
+
+应降低或排除播放进度、时钟、倒计时、动画状态、播放器按钮状态和临时覆盖层等易变特征的权重。特征提取必须遵守隐私脱敏规则，不应为了构造指纹而额外保存敏感原文。
+
+Accessibility 节点树不保证提供真实视频 ID 或稳定业务 ID。若证据不足，必须返回 uncertain，不得声称已准确识别内容身份。
+
+### 17.5 内容变化结果
+
+检测器输出：
+- same：当前内容与现有 ContentSession 高度一致；
+- changed：有足够证据确认内容身份已切换；
+- uncertain：证据不足或相互冲突。
+
+单次节点树变化、布局变化或出现广告内容不应单独构成 changed。检测器应综合稳定身份特征与连续变化证据，并允许策略返回 uncertain。
+
+### 17.6 广告与内容身份分离
+
+广告出现、消失或覆盖内容属于页面状态变化，不等于内容身份变化。一个 ContentSession 可以包含广告前、广告中和广告后的多个 Snapshot。内容切换也不意味着新页面一定是广告。
+
+ContentSession 不能自动产生 ad/not_ad 标签，不能代替人工标注，也不能被用于推断所有关联 Snapshot 的广告状态。
+
+## 18. V3.1 可插拔采集策略
+
+### 18.1 策略职责
+
+策略只能向通用调度器提供建议，例如：
+- 建议下一次检查间隔；
+- 提供内容变化的辅助证据；
+- 标记当前状态为疑似高变化阶段；
+- 提供适用于某类页面的规范化特征提取建议。
+
+策略不得：
+- 绕过白名单、窗口归属和隐私校验；
+- 自行写入 Snapshot 或人工 Label；
+- 直接判定广告并写入 ad/not_ad；
+- 阻止通用采集机制运行；
+- 使采集器必须依赖某个包名才能工作。
+
+### 18.2 默认策略优先
+
+第一版只要求实现 DefaultStrategy。默认策略必须能够在没有任何应用专属配置的情况下完成监测、变化比较和 Snapshot 保存。
+
+后续可按真实数据增加 VideoFeedStrategy、DramaStrategy、ECommerceStrategy 等。应用策略是可选优化，不是采集主流程的依赖。
+
+### 18.3 建议接口边界
+
+接口可以按项目实际 Kotlin 架构调整，但职责应保持单向：
+
+```kotlin
+interface CollectionStrategy {
+    fun suggestNextInterval(context: CollectionContext): Long?
+
+    fun assessContentChange(
+        previous: SnapshotSummary?,
+        current: SnapshotSummary
+    ): ContentChangeAssessment
+}
+```
+
+策略返回建议和证据；CollectionEngine 仍负责最终调度、资格校验、采集执行和持久化。策略异常或超时应回退到 DefaultStrategy，不能导致采集停止或绕过安全边界。
+
+## 19. V3.1 手动即时标注流程
+
+### 19.1 当前页面标注
+
+悬浮窗的“标记广告”操作必须锚定一个与用户点击时刻尽可能接近、且成功保存的 Snapshot。建议流程：
+1. 接收用户标注动作，记录点击时间和当前窗口/Scene 代次。
+2. 立即发起一次手动 Snapshot 采集，而不是无条件引用几秒前的最近快照。
+3. 采集前后校验白名单、前台包名、窗口归属和 Scene 状态。
+4. 成功持久化 Snapshot 后，再追加 Label，targetType=snapshot、targetId=该 Snapshot ID、source=manual。
+5. Snapshot 或 Label 任一写入失败时，报告失败并保证可恢复；不得显示标注成功。
+6. 若采集期间窗口切换、Scene 关闭或任务过期，丢弃结果并提示用户重试。
+
+手动采集不得绕过通用采集资格校验。若当前节点树读取失败，不得把旧 Snapshot 冒充成当前页面。
+
+### 19.2 广告与非广告标记
+
+页面级第一阶段支持 ad、not_ad、uncertain 三种明确结果：
+- ad：人工确认当前 Snapshot 是广告页面；
+- not_ad：人工确认当前 Snapshot 不是广告页面；
+- uncertain：用户无法判断，不参与页面二分类训练。
+
+未点击标注按钮的 Snapshot 保持 unknown/无 Label。不得把“用户没有标记广告”推断为 not_ad。
+
+悬浮窗可以将主要操作保持轻量；若不适合同时展示三个按钮，可将 not_ad 和 uncertain 放入次级操作，但交互必须明确显示标注范围和结果。
+
+### 19.3 未来扩展
+
+Segment 和 Node 标注继续遵循第 6 节定义。第一阶段不要求悬浮窗承担复杂节点选择或区间编辑；可在独立数据管理界面实现。页面标签不得自动复制为该 Snapshot 所有节点的标签。
+
+## 20. V3.1 数据目录与 Dataset Builder 扩展
+
+建议原始目录增加内容会话数据：
+
+```text
+dataset/
+  raw/
+    scenes/scenes.jsonl
+    snapshots/snapshots.jsonl
+    content-sessions/content-sessions.jsonl
+  labels/
+    labels.jsonl
+  export/
+    manifest.json
+    quality-report.json
+    training-data.jsonl
+```
+
+ContentSession 是可重建的派生数据。manifest 必须记录内容检测器版本、指纹算法版本和内容关联策略版本。若内容关联算法升级，应能重新生成 ContentSession 关联而不改写原始 Snapshot。
+
+Dataset Builder 增加以下步骤：
+1. 校验 ContentSession 的 Scene 引用、包名、序号边界和状态；
+2. 校验 Snapshot 的 contentId（若存在）指向同一 Scene、同一包名的有效 ContentSession；
+3. 检测 ContentSession 重叠、重复 ID、无效边界和孤立引用；
+4. 对无法确定内容身份的 Snapshot 保留空 contentId，不得隔离或丢弃仅因内容识别不确定而产生的有效 Snapshot；
+5. 将 ContentSession、指纹版本和关联置信度作为分组/审计元数据，而不是广告训练标签；
+6. 按 Scene、连续采集会话以及可识别的同一内容/广告素材进行分组，避免近重复样本跨训练、验证和测试集合。
+
+同一 ContentSession 内的 Snapshot 默认不得跨数据集合。若同一内容素材被多个 Scene 重复采集，数据集构建器应尽可能识别并按素材分组；无法可靠识别时，应在质量报告中说明该限制，不得声称已完全消除素材泄漏。
+
+## 21. V3.1 性能、功耗与可观测性
+
+采集器必须记录聚合性能指标，默认不记录不必要的用户内容：
+- 每次节点树读取耗时及分位数；
+- 每分钟检查次数、成功次数和失败次数；
+- 每分钟 Snapshot 保存数量；
+- 节点数量的均值、分位数和峰值；
+- 事件合并/去抖次数；
+- 采集任务并发冲突、过期结果丢弃次数；
+- CPU 时间或可获得的采集工作量指标；
+- 定时唤醒次数；
+- 数据写入失败和恢复次数。
+
+性能日志应按时间窗口聚合，避免自身产生大量日志。不得将无法由 Android 平台可靠取得的电量/CPU 数据伪装成精确值；设备功耗应通过可重复的真实设备对照实验评估。
+
+优化要求：
+- 单一调度器管理采集任务，避免每个事件创建线程或定时器；
+- 对高频 Accessibility 事件合并与去抖；
+- 避免在未变化时反复做完整、昂贵的特征计算；
+- 节点树遍历完成后及时释放 AccessibilityNodeInfo 等节点引用；
+- 长时间稳定时降低检查频率，并设置合理上限；
+- 离开白名单应用或失去窗口资格后停止周期任务；
+- 不以无限提高后台轮询频率弥补事件监听缺陷。
+
+## 22. V3.1 验收标准与实施顺序补充
+
+### 22.1 通用采集与调度验收
+
+1. 不配置任何应用专属策略时，白名单应用仍可完成自动采集。
+2. Accessibility 事件突发时，不产生无界并发采集任务。
+3. 定时检查和事件检查共用调度器，过期结果不会覆盖新状态。
+4. 稳定页面不会因每次时钟、进度或动画变化而持续保存重复 Snapshot。
+5. 内容检测器失败、超时或返回 uncertain 时，通用采集仍继续。
+6. 失去白名单或窗口资格时，周期检测被取消，当前 Scene 按规则关闭。
+
+### 22.2 ContentSession 验收
+
+1. ContentSession 不跨 Scene 或包名。
+2. 无法识别内容身份时允许 contentId 为空。
+3. 广告覆盖层出现或消失不会仅凭这一变化创建新 ContentSession。
+4. 播放进度等动态字段不会单独导致内容切换。
+5. 内容检测器输出 same/changed/uncertain，并记录版本。
+6. ContentSession 不产生或传播广告标签。
+
+### 22.3 手动标注验收
+
+1. 点击标注后优先即时采集当前 Snapshot。
+2. Label 只在 Snapshot 成功保存后引用其 ID。
+3. 采集过程中窗口或 Scene 过期时拒绝写入。
+4. ad、not_ad、uncertain 语义明确；无标注仍为 unknown。
+5. 标注失败必须向用户反馈，不能显示虚假的成功状态。
+
+### 22.4 性能验收
+
+1. 统计检查次数、Snapshot 数、读取耗时、失败率和任务过期数。
+2. 在相同设备、相同应用和相同使用时长下，对比采集开启/关闭时的功耗。
+3. 分别测试稳定页面、快速滚动、视频播放、频繁页面切换和长时间运行。
+4. 采集频率参数必须来自测试结果，不以未经测量的固定值作为最终配置。
+
+### 22.5 更新后的实施顺序
+
+1. P0：固化 Snapshot/Scene/Label 协议和存储语义。
+2. P1：完成通用采集资格校验、事件合并、单一调度器和周期检查。
+3. P2：完成 Snapshot 变化比较、重复检测和基础性能指标。
+4. P3：完成通用 ContentSession 与 same/changed/uncertain 检测；内容识别不确定不得阻断采集。
+5. P4：完成手动即时采集及 Snapshot 页面标签关联。
+6. P5：完成 Dataset Builder、脱敏、质量报告和按 Scene/内容素材分组。
+7. P6：在真实设备上完成稳定性与功耗实验。
+8. P7：依据实际数据增加应用专属策略和更高级的 Segment/Node 标注。
+
+上述顺序允许在 P3 内容识别尚不完善时继续推进 P4/P5；ContentSession 不是页面级数据集生产的阻塞依赖。
