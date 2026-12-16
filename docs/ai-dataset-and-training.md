@@ -139,7 +139,7 @@ segment 的起止序号为闭区间。若同时支持 scene 整体标注，使�
 
 ## 4. Dataset Builder
 
-Dataset Builder 将 Snapshot、Scene、Label 转换为训练样本，职责包括：
+Dataset Builder 将 Snapshot、Scene、可选 ContentSession、Label 转换为训练样本，职责包括：
 1. 校验 schemaVersion 和引用关系；
 2. 按 sceneId 聚合快照；
 3. 将 segment 标签展开到对应序号范围；
@@ -273,3 +273,34 @@ Dataset Builder 将 Snapshot、Scene、Label 转换为训练样本，职责包�
 ## 12. 采集器 V3 协议引用
 
 采集器 V3 已明确 Snapshot、Scene、Segment、Node 的职责与标签语义。Dataset Builder 必须遵守 V3 的持久化规则、标签映射、引用校验和质量报告要求。特别注意：Scene 级“曾出现广告”信息不得扩展为该 Scene 全部 Snapshot 的页面广告标签；未标注数据不得当作负样本。最新测试数据审计结论见 [采集器 V3 规范第 11 节](collector-v3-spec.md#11-对当前采集数据的审计结论)。
+
+
+## 11. 采集调度与内容会话补充
+
+采集调度与内容身份识别以 [采集器 V3 规范第 16～18 节](collector-v3-spec.md#16-v31-通用采集调度协议) 为准。
+
+关键约束：
+- 通用采集不得依赖视频识别或应用专属广告时间规律。
+- 采用持续监测、按需保存；检查频率与 Snapshot 保存频率分离。
+- Accessibility 事件只是变化提示，必须与定时检测配合，并经统一调度器合并、去抖和控制并发。
+- ContentSession 是可选的派生分组信息，不是 Snapshot 的替代品，也不是广告标签。
+- 内容身份不确定时 contentId 可以为空；不得因此丢弃有效 Snapshot。
+- 广告浮层出现/消失不等于新内容；内容切换也不意味着广告。
+- 应用专属策略只优化采集调度和内容变化证据，不得绕过白名单或直接写入人工标签。
+
+## 12. 手动标注与训练数据入口补充
+
+页面级人工标注应遵循 [采集器 V3 规范第 19 节](collector-v3-spec.md#19-v31-手动即时标注流程)：
+- 用户标记当前页面时，优先立即采集一条 Snapshot。
+- 只有 Snapshot 成功保存后，才追加引用其 Snapshot ID 的 Label。
+- ad、not_ad、uncertain 是明确的人工标签；未操作的记录仍为 unknown，不得推断为 not_ad。
+- 标注采集期间若窗口、白名单或 Scene 状态失效，应拒绝写入并提示用户。
+- 第一阶段优先完成页面级标注；Segment 和 Node 标注后续独立实现。
+
+ContentSession、内容指纹和内容检测置信度只能作为数据分组、审计和防泄漏辅助信息，不得映射为 pageTarget 或 nodeTargets。
+
+## 13. 内容素材分组与防泄漏补充
+
+除 Scene/采集会话分组外，Dataset Builder 应尽可能识别同一内容素材或重复广告素材在不同 Scene 中的重复采集，并将可确认的同素材样本放入同一数据集合。内容身份检测不可靠时，不得伪称已完全消除素材泄漏；应在质量报告中披露识别覆盖率和限制。
+
+ContentSession 关联本身是派生数据，manifest 应记录内容检测器版本、指纹算法版本和关联策略版本。升级算法时允许重新生成关联，但不得修改原始 Snapshot 或人工 Label。
