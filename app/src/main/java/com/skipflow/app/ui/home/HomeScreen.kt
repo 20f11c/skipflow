@@ -523,6 +523,15 @@ private fun TrendCard(counts: List<Int>, modifier: Modifier = Modifier) {
     }
 }
 
+private fun weekdayLabels(count: Int, names: Array<String>): List<String> {
+    val today = Calendar.getInstance()
+    return List(count) { i ->
+        val cal = today.clone() as Calendar
+        cal.add(Calendar.DAY_OF_YEAR, -(count - 1 - i))
+        names[cal.get(Calendar.DAY_OF_WEEK) - 1]
+    }
+}
+
 @Composable
 private fun PermissionCard(
     permissions: List<PermissionRow>,
