@@ -21,6 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -67,7 +69,11 @@ private fun CaptureApp() {
     val ctx = LocalContext.current
     var connected by remember { mutableStateOf(CaptureService.instance != null) }
     var overlayOn by remember { mutableStateOf(MarkerOverlay.isShowing()) }
-    var autoCapture by remember { mutableStateOf(CaptureService.enabled) }
+    var autoCapture by remember { mutableStateOf(CollectorPolicy.enabled(ctx)) }
+    var selectedPackages by remember { mutableStateOf(CollectorPolicy.selected(ctx)) }
+    var availableApps by remember { mutableStateOf(emptyList<CollectorApp>()) }
+    var appQuery by remember { mutableStateOf("") }
+    var showAppPicker by remember { mutableStateOf(false) }
     var count by remember { mutableIntStateOf(CaptureService.count) }
     var lines by remember { mutableIntStateOf(0) }
     var bytes by remember { mutableLongStateOf(0L) }
@@ -104,6 +110,9 @@ private fun CaptureApp() {
     // 采集器是工具，用户通常希望及时拿到修复，但直接下载会打断当前采集，
     // 所以只标记「有新版本」，由用户点按钮决定何时更新。
     LaunchedEffect(Unit) {
+        availableApps = withContext(Dispatchers.IO) { CollectorPolicy.launchableApps(ctx) }
+        CollectorPolicy.pruneUninstalled(ctx)
+        selectedPackages = CollectorPolicy.selected(ctx)
         if (Updater.shouldAutoCheck(ctx)) {
             val rel = withContext(Dispatchers.IO) { Updater.check(ctx) }
             Updater.markChecked(ctx)
@@ -187,6 +196,50 @@ private fun CaptureApp() {
 
             Spacer(Modifier.height(12.dp))
 
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("采集应用", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text("已选择 ${selectedPackages.size} 个应用；空白名单不会采集任何内容", fontSize = 12.sp, color = Color(0xFF6A6A70))
+                    }
+                    OutlinedButton(onClick = { showAppPicker = !showAppPicker }) {
+                        Text(if (showAppPicker) "收起" else "选择")
+                    }
+                }
+                if (showAppPicker) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = appQuery,
+                        onValueChange = { appQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("搜索应用名称或包名") },
+                        singleLine = true,
+                    )
+                    val filteredApps = availableApps.filter {
+                        appQuery.isBlank() || it.label.contains(appQuery, true) || it.packageName.contains(appQuery, true)
+                    }.take(80)
+                    filteredApps.forEach { app ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Checkbox(
+                                checked = app.packageName in selectedPackages,
+                                onCheckedChange = { checked ->
+                                    selectedPackages = (if (checked) selectedPackages + app.packageName else selectedPackages - app.packageName)
+                                    CollectorPolicy.setSelected(ctx, selectedPackages)
+                                    CaptureService.instance?.refreshPolicy()
+                                },
+                            )
+                            Column {
+                                Text(app.label, fontSize = 14.sp)
+                                Text(app.packageName, fontSize = 11.sp, color = Color(0xFF6A6A70))
+                            }
+                        }
+                    }
+                    if (filteredApps.isEmpty()) Text("没有匹配的可启动应用", fontSize = 12.sp, color = Color(0xFF6A6A70))
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
             // —— 核心：悬浮窗开关 ——
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -231,9 +284,9 @@ private fun CaptureApp() {
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("自动采集", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text("启用采集", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "后台持续抓取，用于分析非广告样本",
+                            "关闭后自动采集和手动标记都会停止",
                             fontSize = 12.sp,
                             color = Color(0xFF6A6A70),
                         )
@@ -242,7 +295,9 @@ private fun CaptureApp() {
                         checked = autoCapture,
                         onCheckedChange = {
                             autoCapture = it
+                            CollectorPolicy.setEnabled(ctx, it)
                             CaptureService.enabled = it
+                            CaptureService.instance?.refreshPolicy()
                         },
                     )
                 }
