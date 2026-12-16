@@ -1,0 +1,269 @@
+# AI 数据集与训练方案
+
+> 状态：第一版设计方案（待数据积累、实现和实验验证）。文中的模型配置是实验起点，不是已验证的最优参数。
+
+## 1. 目标与原则
+
+目标是利用 Accessibility 节点树识别广告页面，并定位与广告相关的节点，供后续独立决策引擎参考。
+
+核心原则：
+- 输入仅为无障碍节点结构化数据，不使用截图或 OCR。
+- 采集、人工标注、数据集构建、训练、评估、模型部署分层。
+- 页面标签和节点标签是不同监督信号，不相互替代。
+- 未标注不等于负样本。
+- 数据划分必须避免同一 Scene 的相邻快照泄漏到训练集和测试集。
+- 数据规模不足时先做基线，不因追求复杂模型而跳过验证。
+
+## 2. 数据实体与文件组织
+
+核心实体：
+- Snapshot：一次节点树采集。
+- Scene：同一目标应用中的连续采集过程。
+- Label：对页面、节点或时间片段的人工标注。
+- Dataset Sample：由构建器生成的训练样本。
+
+建议目录：
+
+```text
+dataset/
+  manifest.json
+  raw/
+    snapshots/snapshots.jsonl
+    scenes/scenes.jsonl
+  labels/
+    labels.jsonl
+  export/
+    exported_manifest.json
+
+ml/
+  dataset/
+    processed/
+    train.jsonl
+    validation.jsonl
+    test.jsonl
+  features/
+  training/
+  evaluation/
+  models/
+  export/
+```
+
+每个 JSONL 文件一行一个对象。实体各自具有 `schemaVersion`。ID 建议使用 UUID v7；所有导出数据需保留来源 ID，便于追溯。
+
+## 3. Label 协议
+
+Label 与 Snapshot 分离，标签拥有自己的 ID，并通过目标类型和目标 ID 关联。
+
+### 3.1 页面标签
+
+页面标签：
+- `ad)：广告页面。
+- `not_ad)：非广告页面。
+- `uncertain)：人工无法确定，不参与二分类监督损失。
+
+### 3.2 节点标签
+
+节点标签：
+- `ad_related)：与广告内容或广告行为相关。
+- `not_ad_related)：明确与广告无关。
+- `unknown)：未标注或无法判断，不参与节点监督损失。
+
+“广告相关”不是“可点击”：
+- 广告标题可能相关但不可点击；
+- 广告按钮可能相关且可点击；
+- 评论、点赞、返回等控件可能可点击但不属于广告相关节点。
+
+第一版只监督广告相关性，不训练操作目标分类。
+
+### 3.3 Label 示例
+
+页面级：
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "label_uuid",
+  "targetType": "snapshot",
+  "targetId": "snapshot_uuid",
+  "label": "ad",
+  "source": "manual",
+  "at": 1797121316007,
+  "supersedesLabelId": null
+}
+```
+
+节点级：
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "label_uuid",
+  "targetType": "node",
+  "targetId": "snapshot_uuid",
+  "nodeIndex": 12,
+  "label": "ad_related",
+  "source": "manual",
+  "at": 1797121316007,
+  "supersedesLabelId": null
+}
+```
+
+时间片段级：
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "label_uuid",
+  "targetType": "segment",
+  "sceneId": "scene_uuid",
+  "startSeq": 10,
+  "endSeq": 14,
+  "label": "ad",
+  "source": "manual",
+  "at": 1797121316007,
+  "supersedesLabelId": null
+}
+```
+
+segment 的起止序号为闭区间。若同时支持 scene 整体标注，使用 `targetType: "scene"` 和 `targetId`。页面标签与节点标签必须独立保存，不要把页面 ad 标签复制给该页面的全部节点。
+
+### 3.4 标签引用与修订
+
+- 节点标签通过 `snapshotId + nodeIndex` 定位。
+- `nodeIndex` 必须指向该快照的 `nodes[i]`。
+- 已被标签引用的快照节点数组不得重新排序。
+- 如需修正快照，创建新快照版本并保留旧 ID 到新 ID/节点索引的映射。
+- 标签修订创建新 Label，通过 `supersedesLabelId` 指向被替代标签；不覆盖历史记录。
+- 对页面级 not_ad，不得自动把所有节点标成 not_ad_related，除非人工明确逐节点确认。
+
+## 4. Dataset Builder
+
+Dataset Builder 将 Snapshot、Scene、Label 转换为训练样本，职责包括：
+1. 校验 schemaVersion 和引用关系；
+2. 按 sceneId 聚合快照；
+3. 将 segment 标签展开到对应序号范围；
+4. 将标签映射到训练目标；
+5. 脱敏并记录脱敏策略版本；
+6. 去重或标记高度相似的连续快照；
+7. 按 Scene/采集会话分组拆分数据；
+8. 输出数据集 manifest 和统计报告。
+
+建议样本结构：
+
+```json
+{
+  "sampleId": "sample_uuid",
+  "sceneId": "scene_uuid",
+  "pkg": "com.ss.android.ugc.aweme",
+  "snapshotIds": ["snapshot_uuid"],
+  "labelSource": "manual",
+  "pageTarget": 1,
+  "nodeTargets": [ -1, 1, 0 ],
+  "nodeMask": [ 0, 1, 1 ],
+  "features": {
+    "nodes": [],
+    "relations": []
+  }
+}
+```
+
+映射：
+- `pageTarget`：1=ad，0=not_ad；uncertain 样本不进入页面二分类损失。
+- `nodeTargets`：1=ad_related，0=not_ad_related，-1=unknown。
+- `nodeMask`：1=参与节点损失，0=忽略。
+- 节点标签数组长度必须与对应快照节点数量一致。
+- 不能把 unknown 编码成负类。
+
+对于未标注快照，可以保留为待标注数据或无监督分析数据，但不能进入有监督负样本集合。
+
+## 5. 数据拆分与防泄漏
+
+禁止对快照逐条随机拆分。相邻快照往往来自同一页面或同一广告素材，随机拆分会造成严重数据泄漏。
+
+最低要求：
+- 以 Scene 为分组单位拆分 train/validation/test；
+- 同一 Scene 的所有快照只出现在一个集合；
+- 如多个 Scene 来自同一连续采集会话，应进一步按会话分组；
+- 对重复广告素材、相同活动或高度相似内容，增加按素材/活动分组的泛化测试；
+- 评估通用模型时，必须设置未参与训练的应用作为跨应用留出集。
+
+数据量不足时不强行固定比例。优先确保测试集独立且具有代表性，并在 manifest 中记录实际分组策略、随机种子、标签分布和数据版本。
+
+## 6. 数据质量与隐私
+
+当前已知的早期样本统计为两个节点 JSONL 文件合计 56 条快照记录，其中一个文件 43 条（含 25 条抖音样本），另一个文件 13 条；标签文件只有 1 条。此统计来自此前对样本的检查，后续应重新扫描仓库数据确认是否变化。
+
+56 条快照不等于 56 个独立训练样本：连续快照可能高度重复，且当前标签量远不足以训练可信模型。商品页、个人主页或评论区域可能包含姓名、手机号、地址、账号等个人信息，必须脱敏。
+
+要求：
+- 原始数据默认本地保存；
+- 上传/导出须由用户明确授权；
+- 脱敏处理可复现，并记录策略版本；
+- 训练集不得含不必要的个人信息；
+- 未标注数据不能自动视为 not_ad；
+- 数据集报告应统计重复率、缺失字段、无效节点关系、标签覆盖率和类别分布。
+
+## 7. 训练阶段规划
+
+### 阶段 0：数据基线
+
+先完成协议校验、脱敏、人工标注流程、Dataset Builder 和数据质量报告。标注指南应提供正负例边界、混合页面处理方式和 uncertain 使用条件。
+
+### 阶段 1：简单基线
+
+先使用可解释、低成本模型建立 baseline：
+- LightGBM：基于页面聚合特征、节点文本统计、节点类别、布局与交互状态；
+- MLP：基于节点特征及简单结构聚合。
+
+基线用于回答“当前数据是否包含可泛化信号”，不应直接用于自动操作。
+
+### 阶段 2：图结构模型
+
+在数据量和标注质量达到要求后验证 Tree-GNN / GraphSAGE：
+- 节点编码器提取文本、类别、结构和状态特征；
+- 图消息传递利用父子和同级关系；
+- 图池化形成页面表示；
+- 共享主干同时训练页面级与节点级任务。
+
+### 阶段 3：时序模型
+
+只有在连续 Scene 数据充足且静态模型的错误确实需要时序信息解决时，再考虑 GRU 等时序模块。需要显式处理时间间隔、重复快照、缺失事件和 Scene 边界。
+
+## 8. 训练目标
+
+页面级二分类使用 BCE：
+
+`L_page = BCE(y_page, yhat_page)`
+
+节点级二分类使用 mask：
+
+`L_node = sum(mask_i * BCE(y_i, yhat_i)) / max(1, sum(mask_i))`
+
+总损失：
+
+`L = L_page + lambda * L_node`
+
+初始实验可取 `lambda = 0.5`，之后依据验证集调整。uncertain 页面和 unknown 节点不参与对应损失。
+
+类别不平衡先观察数据分布，再尝试 class weights；必要时再比较 Focal Loss。第一版不引入复杂的一致性约束损失，避免在标签稀缺时引入难以验证的假设。
+
+## 9. 评估要求
+
+至少报告：
+- 页面级 Precision、Recall、F1、PR-AUC；
+- 节点级 Precision、Recall、F1、PR-AUC；
+- 不同应用上的分组表现；
+- 未见应用留出集表现；
+- 按 Scene/素材分组后的泛化表现；
+- 置信度校准指标和可靠性图；
+- 推理延迟、内存、模型大小和设备功耗。
+
+不能只报告总体 Accuracy。阈值应根据误跳过和漏检的业务代价选择。模型概率需在独立验证数据上校准，不能直接把 sigmoid/softmax 输出当作可信置信度。
+
+## 10. 当前完成状态
+
+已完成：第一版协议与方案设计。
+
+待实施：标注工具/指南、Dataset Builder、脱敏流水线、数据质量检查、训练代码、评估脚本、模型导出和设备端验证。
+
+待验证：所需样本量、基线效果、GNN 是否优于简单模型、跨应用泛化能力、置信度校准与部署性能。
