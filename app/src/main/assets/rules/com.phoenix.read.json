@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "红果免费短剧",
   "package": "com.phoenix.read",
-  "version": "2026.12.11.2",
+  "version": "2026.12.17.1",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "rules": [
@@ -109,6 +109,21 @@
         "region": "topRight"
       },
       "action": "none",
+      "switch": "adskip"
+    },
+    {
+      "id": "ad-coupon-overlay",
+      "note": "播放页浮现的消费券广告浮层（如「送你 6 张消费券，共 1280 元」）→ 上滑划过。2026-12-16 采集器标记样本 smxqezzv5-6 确认：该浮层只暴露「张消费券/共 N 元」等 cd，页面其余文案不可见。",
+      "type": "pageText",
+      "anchor": {
+        "regex": [
+          "\\d+\\s*张消费券[，,]?\\s*共?\\s*\\d+\\s*元"
+        ]
+      },
+      "action": "swipeUp",
+      "confirmMs": 400,
+      "cooldownMs": 2000,
+      "skipGuardrails": true,
       "switch": "adskip"
     },
     {
