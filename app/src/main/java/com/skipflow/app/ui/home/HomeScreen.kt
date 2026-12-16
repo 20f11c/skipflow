@@ -454,13 +454,10 @@ private fun HeroCard(
 @Composable
 private fun TrendCard(counts: List<Int>, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    val data = if (counts.isEmpty()) List(7) { 0 } else counts.takeLast(7)
+    val data = counts.takeLast(7).ifEmpty { List(7) { 0 } }
     val max = (data.maxOrNull() ?: 0).coerceAtLeast(1)
     val total = data.sum()
-    val dayNames = stringArrayResource(R.array.weekdays_short)
-    val labels = remember(data.size, dayNames.contentHashCode()) {
-        weekdayLabels(data.size, dayNames)
-    }
+    val labels = weekdayLabels(data.size, stringArrayResource(R.array.weekdays_short))
     V3Card(modifier = modifier) {
         Column(Modifier.fillMaxSize().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -483,16 +480,16 @@ private fun TrendCard(counts: List<Int>, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 data.forEachIndexed { index, count ->
-                    val isToday = index == data.lastIndex
+                    val today = index == data.lastIndex
                     Column(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         verticalArrangement = Arrangement.Bottom,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = if (count >= 10_000) "1万+" else count.toString(),
+                            text = if (count < 10_000) "$count" else "1万+",
                             style = AppType.caption.copy(fontSize = 9.sp, lineHeight = 11.sp),
-                            color = if (isToday) p.tintText else p.inkMuted,
+                            color = if (today) p.tintText else p.inkMuted,
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -500,21 +497,19 @@ private fun TrendCard(counts: List<Int>, modifier: Modifier = Modifier) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height((3 + (count.toFloat() / max) * 34f).dp)
+                                .height((3 + count * 34f / max).dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(
-                                    if (isToday) {
-                                        p.tint
-                                    } else {
-                                        p.tint.copy(alpha = if (p.isDark) 0.42f else 0.25f)
-                                    },
+                                    p.tint.copy(
+                                        alpha = if (today) 1f else if (p.isDark) 0.42f else 0.25f,
+                                    ),
                                 ),
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
                             text = labels.getOrElse(index) { "" },
                             style = AppType.caption.copy(fontSize = 10.sp, lineHeight = 11.sp),
-                            color = if (isToday) p.inkSoft else p.inkMuted,
+                            color = if (today) p.inkSoft else p.inkMuted,
                         )
                     }
                 }

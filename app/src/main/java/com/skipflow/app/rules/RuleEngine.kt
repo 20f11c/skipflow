@@ -157,98 +157,85 @@ object RuleEngine {
     ): DramaAction? {
         matchedInScan.clear()
         try {
-            return matchInternal(ctx, nodes, pageText, frameW, frameH, fgPkg)
+            if (frameW <= 0 || frameH <= 0) return null
+            val all = compiledRules(ctx)
+            if (all.isEmpty()) return null
+
+            pendingConfirmWait = 0L
+            val landscape = frameW > frameH
+            val hasControls = DramaRules.hasPlaybackControls(pageText)
+            val countdown = DramaRules.remainingCountdownSeconds(pageText)
+            val listing = DramaRules.isListingPage(pageText)
+
+            for (rule in all) {
+                if (rule.packageName != fgPkg && rule.packageName != "*") continue
+                val spec = rule.spec
+
+                // 开关 0：实时判断规则开关。必须在匹配时读，不能放编译阶段 ——
+                // 编译结果有 60 秒缓存，放那里会让「切换开关」延迟一分钟才生效。
+                if (spec.switch.isNotEmpty()) {
+                    val key = RuleSwitchStore.keyOf(rule.subId, spec.switch)
+                    val defaultOn = switchDefaults[key] ?: true
+                    if (!RuleSwitchStore.isOn(ctx, key, defaultOn)) continue
+                }
+
+                // 护栏 1：列表页（首页/详情/剧场）不触发任何动作，避免误点导航
+                // 抖音这类信息流 App 顶部必有「推荐/搜索」，规则显式声明 skipGuardrails 时跳过
+                if (listing && !spec.skipGuardrails) continue
+
+                // 护栏 2：正剧保护。只有 immediate 的规则（片尾）能越过它
+                // 抖音侧边必有「评论/收藏/分享」，同样按 skipGuardrails 跳过
+                if (hasControls && !spec.immediate && !spec.skipGuardrails) continue
+
+                // 护栏 3：倒计时窗口内不滑动（点击「跳过」仍然允许）
+                if (countdown != null && spec.action.startsWith("swipe")) continue
+
+                // 护栏 4：横屏只允许点击跳过按钮，不做任何滑动
+                if (landscape && spec.action.startsWith("swipe")) continue
+
+                val hit = evaluate(spec, rule.regexes, nodes, pageText, frameW, frameH) ?: continue
+                matchedInScan += spec.id
+                // 记下第一次判据命中的时刻，供检测器算响应耗时
+                if (firstHitAt == 0L) firstHitAt = SystemClock.uptimeMillis()
+
+                // 护栏 5：持久确认。同一段文案必须连续存在够 confirmMs 才算数，
+                // 用来吃掉「广告→正剧」那种只闪 400ms 的过渡帧。
+                // 稀疏树除外：检测器那边已经有一份 800ms 确认，重复计时会变 1.6s。
+                if (spec.confirmMs > 0 && spec.id != "sparse-fallback" &&
+                    !confirmHeld(spec.id, spec.confirmMs)
+                ) {
+                    // 记下还要等多久，让检测器安排一次精准重扫。
+                    // 判据命中了、只是确认没等够 —— 这时如果直接 return，
+                    // 下一次扫描要等界面事件或看门狗，响应会明显变慢。
+                    val remain = confirmRemainMs(spec.id, spec.confirmMs)
+                    if (remain > 0L) pendingConfirmWait = if (pendingConfirmWait == 0L) remain else minOf(pendingConfirmWait, remain)
+                    return null
+                }
+
+                // 护栏 6：限流。只挡「真正要动手」的那一个，不挡扫描与判据。
+                if (!takeToken(rule.subId)) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastThrottleLogAt >= 2_000L) {
+                        lastThrottleLogAt = now
+                        Log.d(TAG, "订阅 ${rule.subId} 触发限流，暂停 ${MIN_GAP_MS}ms")
+                    }
+                    return null
+                }
+
+                val reason = reasonOf(spec)
+                Log.i(TAG, "规则命中: ${spec.id} → ${spec.action} ($reason)")
+                return DramaAction(
+                    type = hit.first,
+                    node = hit.second,
+                    reason = reason,
+                    immediate = spec.immediate,
+                )
+            }
+            return null
         } finally {
             // 只有本轮仍命中的规则才保留确认计时；条件消失就重新计时。
             confirmSince.keys.retainAll(matchedInScan)
         }
-    }
-
-    private fun matchInternal(
-        ctx: Context,
-        nodes: List<AccessibilityNodeInfo>,
-        pageText: String,
-        frameW: Int,
-        frameH: Int,
-        fgPkg: String,
-    ): DramaAction? {
-        if (frameW <= 0 || frameH <= 0) return null
-        val all = compiledRules(ctx)
-        if (all.isEmpty()) return null
-
-        pendingConfirmWait = 0L
-        val landscape = frameW > frameH
-        val hasControls = DramaRules.hasPlaybackControls(pageText)
-        val countdown = DramaRules.remainingCountdownSeconds(pageText)
-        val listing = DramaRules.isListingPage(pageText)
-
-        for (rule in all) {
-            if (rule.packageName != fgPkg && rule.packageName != "*") continue
-            val spec = rule.spec
-
-            // 开关 0：实时判断规则开关。必须在匹配时读，不能放编译阶段 ——
-            // 编译结果有 60 秒缓存，放那里会让「切换开关」延迟一分钟才生效。
-            if (spec.switch.isNotEmpty()) {
-                val key = RuleSwitchStore.keyOf(rule.subId, spec.switch)
-                val defaultOn = switchDefaults[key] ?: true
-                if (!RuleSwitchStore.isOn(ctx, key, defaultOn)) continue
-            }
-
-            // 护栏 1：列表页（首页/详情/剧场）不触发任何动作，避免误点导航
-            // 抖音这类信息流 App 顶部必有「推荐/搜索」，规则显式声明 skipGuardrails 时跳过
-            if (listing && !spec.skipGuardrails) continue
-
-            // 护栏 2：正剧保护。只有 immediate 的规则（片尾）能越过它
-            // 抖音侧边必有「评论/收藏/分享」，同样按 skipGuardrails 跳过
-            if (hasControls && !spec.immediate && !spec.skipGuardrails) continue
-
-            // 护栏 3：倒计时窗口内不滑动（点击「跳过」仍然允许）
-            if (countdown != null && spec.action.startsWith("swipe")) continue
-
-            // 护栏 4：横屏只允许点击跳过按钮，不做任何滑动
-            if (landscape && spec.action.startsWith("swipe")) continue
-
-            val hit = evaluate(spec, rule.regexes, nodes, pageText, frameW, frameH) ?: continue
-            matchedInScan += spec.id
-            // 记下第一次判据命中的时刻，供检测器算响应耗时
-            if (firstHitAt == 0L) firstHitAt = SystemClock.uptimeMillis()
-
-            // 护栏 5：持久确认。同一段文案必须连续存在够 confirmMs 才算数，
-            // 用来吃掉「广告→正剧」那种只闪 400ms 的过渡帧。
-            // 稀疏树除外：检测器那边已经有一份 800ms 确认，重复计时会变 1.6s。
-            if (spec.confirmMs > 0 && spec.id != "sparse-fallback" &&
-                !confirmHeld(spec.id, spec.confirmMs)
-            ) {
-                // 记下还要等多久，让检测器安排一次精准重扫。
-                // 判据命中了、只是确认没等够 —— 这时如果直接 return，
-                // 下一次扫描要等界面事件或看门狗，响应会明显变慢。
-                val remain = confirmRemainMs(spec.id, spec.confirmMs)
-                if (remain > 0L && (pendingConfirmWait == 0L || remain < pendingConfirmWait)) {
-                    pendingConfirmWait = remain
-                }
-                return null
-            }
-
-            // 护栏 6：限流。只挡「真正要动手」的那一个，不挡扫描与判据。
-            if (!takeToken(rule.subId)) {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastThrottleLogAt >= 2_000L) {
-                    lastThrottleLogAt = now
-                    Log.d(TAG, "订阅 ${rule.subId} 触发限流，暂停 ${MIN_GAP_MS}ms")
-                }
-                return null
-            }
-
-            val reason = reasonOf(spec)
-            Log.i(TAG, "规则命中: ${spec.id} → ${spec.action} ($reason)")
-            return DramaAction(
-                type = hit.first,
-                node = hit.second,
-                reason = reason,
-                immediate = spec.immediate,
-            )
-        }
-        return null
     }
 
     /** 规则 id → 动作原因文案。片尾与稀疏树沿用内置常量，让检测器走同一套补扫逻辑。 */
@@ -323,8 +310,7 @@ object RuleEngine {
     /** 距离该规则确认满足还差多少毫秒；没在计时中返回 [confirmMs]（即需重新开始）。 */
     private fun confirmRemainMs(ruleId: String, confirmMs: Long): Long {
         val first = confirmSince[ruleId] ?: return confirmMs
-        val elapsed = SystemClock.elapsedRealtime() - first
-        return (confirmMs - elapsed).coerceAtLeast(0L)
+        return (confirmMs - (SystemClock.elapsedRealtime() - first)).coerceAtLeast(0L)
     }
 
     /**
@@ -337,16 +323,10 @@ object RuleEngine {
      */
     private fun confirmHeld(ruleId: String, confirmMs: Long): Boolean {
         val now = SystemClock.elapsedRealtime()
-        val first = confirmSince[ruleId]
-        if (first == null) {
-            confirmSince[ruleId] = now
-            return confirmMs <= 0L
-        }
-        if (now - first >= confirmMs) {
-            confirmSince.remove(ruleId)
-            return true
-        }
-        return false
+        val first = confirmSince.getOrPut(ruleId) { now }
+        if (now - first < confirmMs) return false
+        confirmSince.remove(ruleId)
+        return true
     }
 
     // ------------------------------------------------------- 规则编译

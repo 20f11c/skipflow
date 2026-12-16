@@ -165,7 +165,8 @@ fun RootApp(
         else DevLog.query(limit = 3, minLevel = 'I')
             .map { "${relativeTime(it.at)} · ${it.message.take(28)}" }
     }
-    val totalToday = remember(tick, statsTick) { StatsStore.totalToday(ctx) }
+    val dailyTotals = remember(tick, statsTick) { StatsStore.dailyTotals(ctx) }
+    val totalToday = dailyTotals.lastOrNull() ?: 0
     val lastAt = remember(tick, statsTick) { StatsStore.lastAt(ctx) }
 
     LaunchedEffect(Unit) {
@@ -280,7 +281,7 @@ fun RootApp(
                         else -> String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
                     }
                 },
-                weeklyCounts = StatsStore.dailyTotals(ctx),
+                weeklyCounts = dailyTotals,
                 statsFootnote = buildString {
                     append(ctx.getString(R.string.stats_today_count, totalToday))
                     // 原来写的是「上次续播」—— 不准确：StatsStore.lastAt 记录的是

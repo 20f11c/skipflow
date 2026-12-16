@@ -85,72 +85,51 @@ object StatsStore {
     /** 最近 7 天（含今天），按次数降序；同名次数相同时按包名排序，避免每次刷新顺序抖动。 */
     fun rows(ctx: Context): List<Row> = runCatching {
         val p = prefs(ctx)
-        val valid = recentDayKeys()
+        val valid = orderedDayKeys(WINDOW_DAYS).toSet()
         val counts = HashMap<String, Int>()
         for ((key, value) in p.all) {
-            if (!key.startsWith(DAY_PREFIX)) continue
-            val rest = key.substring(DAY_PREFIX.length)
-            val day = rest.substringBefore(':')
-            if (day !in valid) continue
-            val pkg = rest.substringAfter(':', missingDelimiterValue = "")
-            if (pkg.isEmpty()) continue
-            counts[pkg] = (counts[pkg] ?: 0) + ((value as? Number)?.toInt() ?: 0)
+            val (day, pkg) = splitDayKey(key) ?: continue
+            if (day in valid) counts[pkg] = (counts[pkg] ?: 0) + ((value as? Number)?.toInt() ?: 0)
         }
         counts.entries
-            .map { (pkg, count) ->
-                Row(pkg, p.getString(LABEL_PREFIX + pkg, null) ?: pkg, count)
-            }
+            .map { (pkg, count) -> Row(pkg, p.getString(LABEL_PREFIX + pkg, null) ?: pkg, count) }
             .sortedWith(compareByDescending<Row> { it.count }.thenBy { it.packageName })
     }.getOrDefault(emptyList())
 
-    fun totalToday(ctx: Context): Int = runCatching {
-        val prefix = DAY_PREFIX + dayKey(System.currentTimeMillis()) + ":"
-        prefs(ctx).all.entries
-            .filter { it.key.startsWith(prefix) }
-            .sumOf { (it.value as? Number)?.toInt() ?: 0 }
-    }.getOrDefault(0)
+    fun totalToday(ctx: Context): Int = dailyTotals(ctx).lastOrNull() ?: 0
 
     fun lastAt(ctx: Context): Long = runCatching {
         prefs(ctx).getLong(KEY_LAST, 0L)
     }.getOrDefault(0L)
 
-    /**
-     * 最近 7 天（含今天）每天的触发次数，按时间从早到晚排列。
-     *
-     * 首页「7 天趋势」需要的是**按天**的计数，而不是按 App 汇总的排行；
-     * 原来直接拿 [rows]（按包名聚合、按次数降序）当趋势数据，画出来其实是
-     * 「用量最多的 7 个 App」配上了星期标签，与标题含义不符。
-     */
+    /** 最近 7 天（含今天）每天的触发次数，按时间从早到晚排列。 */
     fun dailyTotals(ctx: Context): List<Int> = runCatching {
-        val p = prefs(ctx)
         val byDay = HashMap<String, Int>()
-        for ((key, value) in p.all) {
-            if (!key.startsWith(DAY_PREFIX)) continue
-            val day = key.removePrefix(DAY_PREFIX).substringBefore(':')
+        for ((key, value) in prefs(ctx).all) {
+            val (day, _) = splitDayKey(key) ?: continue
             byDay[day] = (byDay[day] ?: 0) + ((value as? Number)?.toInt() ?: 0)
         }
         orderedDayKeys(WINDOW_DAYS).map { byDay[it] ?: 0 }
     }.getOrDefault(List(WINDOW_DAYS) { 0 })
+
+    /** `d:<yyyy-MM-dd>:<pkg>` → (日期, 包名)；非计数键返回 null。 */
+    private fun splitDayKey(key: String): Pair<String, String>? {
+        if (!key.startsWith(DAY_PREFIX)) return null
+        val rest = key.removePrefix(DAY_PREFIX)
+        val pkg = rest.substringAfter(':', missingDelimiterValue = "")
+        if (pkg.isEmpty()) return null
+        return rest.substringBefore(':') to pkg
+    }
 
     // -------------------------------------------------------------- 时间键
 
     /** 最近 [days] 天的日期键，从最早到最新（最后一个是今天）。 */
     private fun orderedDayKeys(days: Int): List<String> {
         val cal = Calendar.getInstance()
-        val keys = ArrayList<String>(days)
-        repeat(days) {
-            keys += dayKey(cal.timeInMillis)
-            cal.add(Calendar.DAY_OF_YEAR, -1)
-        }
-        return keys.reversed()
+        return List(days) {
+            dayKey(cal.timeInMillis).also { cal.add(Calendar.DAY_OF_YEAR, -1) }
+        }.reversed()
     }
-
-    /**
-     * 最近 7 天的日期键集合。
-     *
-     * 用 Calendar 逐天回退而不是「now - n*86400000」：夏令时地区按毫秒退会让某一天重复或缺失。
-     */
-    private fun recentDayKeys(): Set<String> = orderedDayKeys(WINDOW_DAYS).toHashSet()
 
     /** 本地日期。SimpleDateFormat 不是线程安全的，每次新建（一天调几次，代价可忽略）。 */
     private fun dayKey(at: Long): String =
@@ -163,10 +142,9 @@ object StatsStore {
      * 更早的键除了占地方没有任何用处。
      */
     private fun prune(p: SharedPreferences) {
-        val valid = recentDayKeys()
+        val valid = orderedDayKeys(WINDOW_DAYS).toSet()
         val stale = p.all.keys.filter { key ->
-            key.startsWith(DAY_PREFIX) &&
-                key.removePrefix(DAY_PREFIX).substringBefore(':') !in valid
+            splitDayKey(key)?.first?.let { it !in valid } == true
         }
         if (stale.isEmpty()) return
         val editor = p.edit()
