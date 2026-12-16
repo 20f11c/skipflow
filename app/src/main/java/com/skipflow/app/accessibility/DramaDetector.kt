@@ -5,7 +5,6 @@ package com.skipflow.app.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -232,10 +231,6 @@ class DramaDetector(private val service: AccessibilityService) {
     fun startWatchdog() {
         handler.removeCallbacks(watchdogRunnable)
         handler.postDelayed(watchdogRunnable, WATCHDOG_MS)
-    }
-
-    fun stopWatchdog() {
-        handler.removeCallbacks(watchdogRunnable)
     }
 
     /** 服务销毁时调用：清理所有回调并关闭探测执行器。 */

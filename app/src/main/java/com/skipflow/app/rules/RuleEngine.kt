@@ -301,12 +301,6 @@ object RuleEngine {
         return true
     }
 
-    private fun releaseToken(subId: String) {
-        lastActionAt[subId] = 0L
-        val count = windowCount[subId] ?: return
-        if (count > 0) windowCount[subId] = count - 1
-    }
-
     /** 距离该规则确认满足还差多少毫秒；没在计时中返回 [confirmMs]（即需重新开始）。 */
     private fun confirmRemainMs(ruleId: String, confirmMs: Long): Long {
         val first = confirmSince[ruleId] ?: return confirmMs

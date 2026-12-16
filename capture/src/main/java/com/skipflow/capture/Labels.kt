@@ -81,11 +81,4 @@ object Labels {
         return lastId
     }
 
-    /** 前 [limit] 条标注的 id（最新在前），用于界面上的「撤销/核对」。 */
-    fun recent(ctx: Context, limit: Int = 5): List<String> {
-        return Jsonl.readAll(ctx, fileName())
-            .lineSequence().filter { it.isNotBlank() }
-            .mapNotNull { runCatching { JSONObject(it).optString("id").takeIf { id -> id.isNotBlank() } }.getOrNull() }
-            .toList().takeLast(limit).reversed()
-    }
 }

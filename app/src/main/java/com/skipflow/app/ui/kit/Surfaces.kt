@@ -35,7 +35,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -340,29 +339,6 @@ fun SwitchRow(
     }
 }
 
-/** 空态：说清为什么空、下一步做什么。 */
-@Composable
-fun EmptyState(
-    title: String,
-    message: String,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-) {
-    val p = LocalPalette.current
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpace.xxl, vertical = AppSpace.xxl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(text = title, style = AppType.heading, color = p.ink, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(AppSpace.s))
-        Text(text = message, style = AppType.note, color = p.inkMuted, textAlign = TextAlign.Center)
-        if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(AppSpace.l))
-            SecondaryButton(text = actionLabel, onClick = onAction, modifier = Modifier.width(200.dp))
-        }
-    }
-}
-
 /** 行内说明 / 警告。永远带圆点，不靠底色单独表意。 */
 @Composable
 fun Notice(text: String, tone: Tone = Tone.Muted) {
@@ -405,8 +381,3 @@ fun Footnote(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 内容区留白，避免最后一个元素贴住底栏。 */
-@Composable
-fun BottomSpacer(height: Dp) {
-    Spacer(Modifier.height(height))
-}

@@ -138,20 +138,5 @@ object RuleStore {
                 .filterNotNull()
         }
 
-    /**
-     * 当前生效的规则：按订阅顺序拼接，未启用或没有缓存的订阅直接跳过。
-     * 顺序有意义 —— 引擎按数组顺序求值、第一条命中即停。
-     */
-    fun activeRules(ctx: Context, subs: List<RuleSubscription>): List<RuleSpec> = runCatching {
-        val out = ArrayList<RuleSpec>()
-        val store = cache(ctx)
-        for (sub in subs) {
-            if (!sub.enabled) continue
-            val pkg = store.cached(sub.id) ?: continue
-            out.addAll(pkg.rules)
-        }
-        out
-    }.getOrDefault(emptyList())
-
     fun clearCache(ctx: Context, subId: String) = cache(ctx).clear(subId)
 }

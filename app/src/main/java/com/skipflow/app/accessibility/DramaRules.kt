@@ -63,9 +63,6 @@ object DramaRules {
     )
     private val EPISODE_PATTERN = Regex("第.{1,3}集")
 
-    /** 上滑锁 */
-    private val SWIPE_LOCK_KEYWORDS = listOf("后可继续上滑", "秒后继续", "滑动解锁")
-
     /** 倒计时 */
     private val COUNTDOWN_PATTERN = Regex("""(\d+)\s*[sS秒]""")
 
@@ -156,19 +153,9 @@ object DramaRules {
         return false
     }
 
-    /** 倒计时 */
-    fun hasCountdown(text: String): Boolean = remainingCountdownSeconds(text) != null
-
     /** 解析剩余倒计时秒数 */
     fun remainingCountdownSeconds(text: String): Int? =
         COUNTDOWN_PATTERN.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
-
-    /** 上滑锁（"3秒后可继续上滑"之类） */
-    fun hasSwipeLock(text: String): Boolean = SWIPE_LOCK_KEYWORDS.any { text.contains(it) }
-
-    /** "即将进入广告"前置提示 */
-    fun hasUpcomingAd(text: String): Boolean =
-        text.contains("即将播放广告") || text.contains("秒后进入广告")
 
     /** 直播类广告的渲染视图 */
     fun hasAdRenderView(nodes: List<AccessibilityNodeInfo>): Boolean =
@@ -241,23 +228,6 @@ object DramaRules {
                 null
             }
             depth++
-        }
-        return null
-    }
-
-    /** 文案匹配到就尝试拿到可点击祖先 */
-    private fun findClickable(
-        nodes: List<AccessibilityNodeInfo>,
-        frameW: Int,
-        frameH: Int,
-        vararg keywords: String,
-    ): AccessibilityNodeInfo? {
-        for (node in nodes) {
-            val text = node.text?.toString().orEmpty()
-            val desc = node.contentDescription?.toString().orEmpty()
-            if (keywords.any { text.contains(it) || desc.contains(it) }) {
-                clickableAncestor(node, frameW, frameH)?.let { return it }
-            }
         }
         return null
     }

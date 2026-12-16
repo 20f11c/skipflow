@@ -77,11 +77,6 @@ object StatsStore {
         if (n <= 0) -1L else p.getLong(LAT_SUM, 0L) / n
     }.getOrDefault(-1L)
 
-    /** 清空统计时一并清掉耗时样本。 */
-    fun clearLatency(ctx: Context) {
-        runCatching { prefs(ctx).edit().remove(LAT_SUM).remove(LAT_N).apply() }
-    }
-
     /** 最近 7 天（含今天），按次数降序；同名次数相同时按包名排序，避免每次刷新顺序抖动。 */
     fun rows(ctx: Context): List<Row> = runCatching {
         val p = prefs(ctx)
