@@ -31,9 +31,11 @@ object Labels {
     }
 
     /** 写一条标注。同一 id 重复标记时，分析侧取最后一条。 */
-    fun mark(ctx: Context, snapshotId: String, label: String, note: String = "") {
+    fun mark(ctx: Context, snapshotId: String, label: String, sceneId: String, note: String = "") {
         val obj = JSONObject().apply {
+            put("schemaVersion", 2)
             put("id", snapshotId)
+            put("sceneId", sceneId)
             put("label", label)
             put("at", System.currentTimeMillis())
             if (note.isNotBlank()) put("note", note)
