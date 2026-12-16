@@ -90,7 +90,7 @@ fun HomeScreen(
     statsFootnote: String,
     totalToday: Int,
     avgLatencyText: String,
-    weeklyBars: List<Float>,
+    weeklyCounts: List<Int>,
     ruleSummary: String,
     ruleStatus: String,
     recentActivity: List<String>,
@@ -205,7 +205,7 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             TrendCard(
-                values = weeklyBars,
+                counts = weeklyCounts,
                 modifier = Modifier.weight(1.62f).fillMaxHeight(),
             )
             PermissionCard(
@@ -452,9 +452,11 @@ private fun HeroCard(
 }
 
 @Composable
-private fun TrendCard(values: List<Float>, modifier: Modifier = Modifier) {
+private fun TrendCard(counts: List<Int>, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    val data = if (values.isEmpty()) List(7) { 0f } else values.takeLast(7)
+    val data = if (counts.isEmpty()) List(7) { 0 } else counts.takeLast(7)
+    val max = (data.maxOrNull() ?: 0).coerceAtLeast(1)
+    val total = data.sum()
     val dayNames = stringArrayResource(R.array.weekdays_short)
     val labels = remember(data.size, dayNames.contentHashCode()) {
         weekdayLabels(data.size, dayNames)
@@ -469,55 +471,55 @@ private fun TrendCard(values: List<Float>, modifier: Modifier = Modifier) {
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    stringResource(R.string.home_trend_week),
+                    stringResource(R.string.home_trend_total, total),
                     style = AppType.caption,
                     color = p.inkMuted,
                 )
             }
             Spacer(Modifier.weight(1f))
             Row(
-                modifier = Modifier.fillMaxWidth().height(68.dp),
+                modifier = Modifier.fillMaxWidth().height(70.dp),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                data.forEachIndexed { index, value ->
+                data.forEachIndexed { index, count ->
+                    val isToday = index == data.lastIndex
                     Column(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         verticalArrangement = Arrangement.Bottom,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        Text(
+                            text = if (count >= 10_000) "1万+" else count.toString(),
+                            style = AppType.caption.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                            color = if (isToday) p.tintText else p.inkMuted,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Spacer(Modifier.height(2.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height((8 + value.coerceIn(0f, 1f) * 40).dp)
+                                .height((3 + (count.toFloat() / max) * 34f).dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(
-                                    if (index == data.lastIndex) {
+                                    if (isToday) {
                                         p.tint
                                     } else {
-                                        p.tint.copy(alpha = if (p.isDark) 0.38f else 0.22f)
+                                        p.tint.copy(alpha = if (p.isDark) 0.42f else 0.25f)
                                     },
                                 ),
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = labels.getOrElse(index) { "" },
-                            style = AppType.caption.copy(fontSize = 10.sp),
-                            color = p.inkMuted,
+                            style = AppType.caption.copy(fontSize = 10.sp, lineHeight = 11.sp),
+                            color = if (isToday) p.inkSoft else p.inkMuted,
                         )
                     }
                 }
             }
         }
-    }
-}
-
-private fun weekdayLabels(count: Int, names: Array<String>): List<String> {
-    val today = Calendar.getInstance()
-    return List(count) { i ->
-        val cal = today.clone() as Calendar
-        cal.add(Calendar.DAY_OF_YEAR, -(count - 1 - i))
-        names[cal.get(Calendar.DAY_OF_WEEK) - 1]
     }
 }
 

@@ -82,8 +82,8 @@
     <string name="home_status_paused">已暂停</string>
     <string name="home_cd_pause">暂停自动化</string>
     <string name="home_cd_start">开启无障碍服务</string>
-    <string name="home_trend_7d">7 天趋势</string>
-    <string name="home_trend_week">近一周</string>
+    <string name="home_trend_7d">近 7 天跳过</string>
+    <string name="home_trend_total">共 %1$d 次</string>
     <string name="home_permission">权限</string>
     <string name="home_all_ok">全部正常</string>
     <string name="home_pending">待处理</string>
