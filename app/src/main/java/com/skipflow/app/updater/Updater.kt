@@ -8,7 +8,6 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -33,8 +32,10 @@ object Updater {
 
     private const val OWNER = "20f11c"
     private const val REPO = "skipflow"
-    private const val API_LATEST = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
-    private const val API_DEBUG = "https://api.github.com/repos/$OWNER/$REPO/releases/tags/debug"
+    private const val LATEST_PAGE = "https://github.com/$OWNER/$REPO/releases/latest"
+    private const val DEBUG_PAGE = "https://github.com/$OWNER/$REPO/releases/tag/debug"
+    private const val LATEST_APK = "https://github.com/$OWNER/$REPO/releases/latest/download/app-release.apk"
+    private const val DEBUG_APK = "https://github.com/$OWNER/$REPO/releases/download/debug/app-debug.apk"
     private const val PREFS = "sd_updater"
     private const val KEY_LAST_CHECK = "last_check_ms"
 
@@ -105,69 +106,46 @@ object Updater {
      */
     suspend fun check(ctx: Context): CheckResult = withContext(Dispatchers.IO) {
         val isDebug = isDebug(ctx)
-        val api = if (isDebug) API_DEBUG else API_LATEST
+        val page = if (isDebug) DEBUG_PAGE else LATEST_PAGE
+        val apkUrl = if (isDebug) DEBUG_APK else LATEST_APK
+        var conn: HttpURLConnection? = null
         try {
-            val conn = URL(api).openConnection() as HttpURLConnection
+            // 直接读 release 网页而不是 api.github.com：匿名调用 API 每小时只有 60 次，
+            // 很容易 403 rate limit；网页/固定下载地址不受这个限制。
+            conn = URL(page).openConnection() as HttpURLConnection
             conn.requestMethod = "GET"
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
-            conn.setRequestProperty("User-Agent", "skipflow-updater")
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 skipflow-updater")
             conn.connectTimeout = 10_000
             conn.readTimeout = 10_000
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val root = JSONObject(body)
-            val tag = root.optString("tag_name", "")
-            if (tag.isBlank()) return@withContext CheckResult.Failed("返回内容缺少 tag_name")
-
-            // 从 APK 资源名找 download_url：正式 app-release.apk / 调试 app-debug.apk
-            val assets = root.optJSONArray("assets")
-            var apkUrl = ""
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val a = assets.optJSONObject(i) ?: continue
-                    val name = a.optString("name", "")
-                    if (name == "app-release.apk" || name == "app-debug.apk") {
-                        apkUrl = a.optString("browser_download_url", "")
-                        break
-                    }
-                }
-            }
-            if (apkUrl.isBlank()) return@withContext CheckResult.Failed("这个 release 里没有安装包")
-
-            val currentCode = currentVersionCode(ctx)
-            val releaseNotes = root.optString("body", "")
-            // 优先读 release body 里的版本标记（调试包的 tag 固定是 "debug"，不能当版本用）；
-            // 正式版的 tag 形如 v1.0.8+9，可以直接解析。
-            val incoming = parseBodyVersion(releaseNotes) ?: parseVersion(tag)
-            // versionCode 解析失败会得到 0，而那意味着「比任何已装版本都旧」，
-            // 结果就是永远报「已是最新」—— 静默失效。宁可明确报错。
-            if (incoming.first <= 0) {
+            conn.instanceFollowRedirects = true
+            val code = conn.responseCode
+            if (code !in 200..299) {
                 return@withContext CheckResult.Failed(
-                    "无法确定远端版本号（tag=$tag）",
+                    when (code) {
+                        403 -> "请求过于频繁，请稍后再试"
+                        404 -> "发布页不存在"
+                        else -> "服务器返回 $code"
+                    },
                 )
             }
-            // 只比 versionCode：它是整数，没有解析歧义。
-            // 版本名不可靠 —— 调试版带 -debug 后缀（versionNameSuffix），
-            // 按 '.' 切分时 "11-debug" 解析失败被丢弃，会让 1.0.11-debug 退化并误报。
-            // 无论有没有新版本都要记这次检查时间。
-            // 原来只在「有新版本」时才记，导致没新版本时 timestamp 永远是旧值：
-            // 要么每次都重复请求 API，要么（配合 24h 冷却）让人以为不检查了。
+            val html = conn.inputStream.bufferedReader().use { it.readText() }
+            val incoming = parseBodyVersion(html)
+                ?: Regex("releases/tag/([^\"'?#]+)").find(html)
+                    ?.groupValues?.get(1)?.let(::parseVersion)
+                ?: return@withContext CheckResult.Failed("返回内容缺少版本标记")
+            if (incoming.first <= 0) {
+                return@withContext CheckResult.Failed("无法确定远端版本号")
+            }
             prefs(ctx).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
-
-            if (incoming.first <= currentCode) return@withContext CheckResult.Latest
+            if (incoming.first <= currentVersionCode(ctx)) return@withContext CheckResult.Latest
             CheckResult.Update(Release(
-                tag = tag,
+                tag = if (isDebug) "debug" else incoming.second,
                 versionName = incoming.second,
                 versionCode = incoming.first,
                 apkUrl = apkUrl,
-                notes = releaseNotes
-                    .lines()
-                    .filterNot { it.startsWith("skipflow-version") || it.startsWith("skipflow-code") }
-                    .joinToString("\n")
-                    .trim()
-                    .take(300),
+                notes = "",
             ))
         } catch (e: Exception) {
-            // 区分失败原因：断网、超时、GitHub 限流，手动检查时能告诉用户到底怎么了
             val msg = when {
                 e is java.net.UnknownHostException -> "网络不可用"
                 e is java.net.SocketTimeoutException -> "连接超时"
@@ -176,6 +154,8 @@ object Updater {
                 else -> e.message ?: e.javaClass.simpleName
             }
             CheckResult.Failed(msg)
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 
