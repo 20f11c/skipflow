@@ -22,15 +22,20 @@ import java.io.OutputStream
  * 于是永远查不到 → 每次写入都新建一个 `nodes-2026-12-11.jsonl (N).json`。
  * 一天下来 30 多个碎文件，而且没有一个能被下次查到。
  *
- * 现在的三条对策：
- * 1. 写入用 `application/octet-stream`，MediaStore 不改名
- * 2. 查已有文件用前缀匹配 `LIKE 'name%'`，兼容历史上被改过名的文件
- * 3. 追加流按文件名缓存，同一个文件不反复查询、反复开关
+ * 现在的对策：
+ * 1. 写入用 `application/octet-stream`，避免按 MIME 补 `.json`
+ * 2. 按「去扩展名的前缀」匹配，兼容 MediaStore 生成的 `name (1).jsonl`；
+ *    原来的 `name.jsonl%` 匹配不到带 ` (N)` 的文件，于是每次都新建副本，
+ *    到 32 个时 MediaStore 直接抛 `Failed to build unique file`
+ * 3. 成功创建的 content URI 按逻辑文件名记到 SharedPreferences，后续直接复用
+ * 4. 读取/统计按前缀读取全部副本，按 `_ID` 顺序合并
+ * 5. 追加流按文件名缓存，同一个文件不反复查询、反复开关
  */
 object Jsonl {
 
     // 不能用 const：Environment.DIRECTORY_DOWNLOADS 是 Java 常量，Kotlin 不认
     private val REL = "${Environment.DIRECTORY_DOWNLOADS}/DSH-Go/capture"
+    private const val URI_PREFS = "jsonl_uris"
 
     /** 文件名 → 已打开的追加流。 */
     private val streams = HashMap<String, OutputStream>()
@@ -39,6 +44,26 @@ object Jsonl {
     @Volatile
     var lastError: String? = null
         private set
+
+    private fun uriPrefs(ctx: Context) =
+        ctx.applicationContext.getSharedPreferences(URI_PREFS, Context.MODE_PRIVATE)
+
+    private fun savedUri(ctx: Context, name: String): Uri? =
+        uriPrefs(ctx).getString(name, null)?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+
+    private fun saveUri(ctx: Context, name: String, uri: Uri) {
+        uriPrefs(ctx).edit().putString(name, uri.toString()).apply()
+    }
+
+    private fun clearSavedUri(ctx: Context, name: String) {
+        uriPrefs(ctx).edit().remove(name).apply()
+    }
+
+    /** 逻辑文件名去掉扩展名；MediaStore 去重会在扩展名前插入 ` (N)`。 */
+    private fun stemOf(name: String): String = name.substringBeforeLast('.', name)
+
+    /** 同时匹配 `xxx.jsonl` 与 `xxx (1).jsonl` / `xxx (2).jsonl`。 */
+    private fun namePattern(name: String): String = stemOf(name) + "%"
 
     /**
      * 追加一行。
@@ -95,7 +120,7 @@ object Jsonl {
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                     arrayOf(MediaStore.Downloads._ID),
                     "${MediaStore.Downloads.DISPLAY_NAME} LIKE ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?",
-                    arrayOf("$name%", "$REL/"),
+                    arrayOf(namePattern(name), "$REL/"),
                     "${MediaStore.Downloads._ID} ASC",
                 )?.use { c ->
                     while (c.moveToNext()) {
@@ -138,7 +163,7 @@ object Jsonl {
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                     arrayOf(MediaStore.Downloads._ID),
                     "${MediaStore.Downloads.DISPLAY_NAME} LIKE ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?",
-                    arrayOf("$name%", "$REL/"),
+                    arrayOf(namePattern(name), "$REL/"),
                     "${MediaStore.Downloads._ID} ASC",
                 )?.use { c ->
                     while (c.moveToNext()) {
@@ -169,7 +194,7 @@ object Jsonl {
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 arrayOf(MediaStore.Downloads._ID),
                 "${MediaStore.Downloads.DISPLAY_NAME} LIKE ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?",
-                arrayOf("$name%", "$REL/"),
+                arrayOf(namePattern(name), "$REL/"),
                 "${MediaStore.Downloads._ID} ASC",
             )?.use { c ->
                 while (c.moveToNext()) {
@@ -196,7 +221,7 @@ object Jsonl {
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 arrayOf(MediaStore.Downloads.SIZE),
                 "${MediaStore.Downloads.DISPLAY_NAME} LIKE ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?",
-                arrayOf("$name%", "$REL/"),
+                arrayOf(namePattern(name), "$REL/"),
                 null,
             )?.use { c ->
                 var total = 0L
@@ -211,12 +236,13 @@ object Jsonl {
     /** 删当天某类数据（含历史上被改名出来的碎文件）。 */
     fun deleteAll(ctx: Context, name: String) {
         closeStream(name)
+        clearSavedUri(ctx, name)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ctx.contentResolver.delete(
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                     "${MediaStore.Downloads.DISPLAY_NAME} LIKE ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?",
-                    arrayOf("$name%", "$REL/"),
+                    arrayOf(namePattern(name), "$REL/"),
                 )
             } else {
                 publicDir().listFiles()?.filter { it.name.startsWith(name) }?.forEach { it.delete() }
@@ -243,9 +269,16 @@ object Jsonl {
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = ctx.contentResolver
-                val uri = findUri(ctx, name) ?: insert(ctx, name)
-                val out = resolver.openOutputStream(uri, "wt")
-                    ?: throw IllegalStateException("openOutputStream 返回空")
+                var out: OutputStream? = savedUri(ctx, name)?.let { uri ->
+                    runCatching { resolver.openOutputStream(uri, "wt") }.getOrNull()
+                }
+                if (out == null) {
+                    clearSavedUri(ctx, name)
+                    val uri = findUri(ctx, name) ?: insert(ctx, name)
+                    saveUri(ctx, name, uri)
+                    out = resolver.openOutputStream(uri, "wt")
+                        ?: throw IllegalStateException("openOutputStream 返回空")
+                }
                 out.use { it.write(bytes); it.flush() }
             } else {
                 val f = File(publicDir(), name)
@@ -266,7 +299,13 @@ object Jsonl {
     private fun openAppend(ctx: Context, name: String): OutputStream {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = ctx.contentResolver
+            savedUri(ctx, name)?.let { uri ->
+                val out = runCatching { resolver.openOutputStream(uri, "wa") }.getOrNull()
+                if (out != null) return out
+                clearSavedUri(ctx, name)
+            }
             val uri = findUri(ctx, name) ?: insert(ctx, name)
+            saveUri(ctx, name, uri)
             return resolver.openOutputStream(uri, "wa")
                 ?: throw IllegalStateException("openOutputStream 返回空")
         }
@@ -275,30 +314,36 @@ object Jsonl {
         return FileOutputStream(f, true)
     }
 
-    /** 精确名找不到就按前缀找（兼容被 MediaStore 改名的历史文件）。 */
+    /**
+     * 按去扩展名前缀找，返回 _ID 最大的那个（最新副本）。
+     *
+     * 不能再用 `name.jsonl%`：MediaStore 去重生成的是 `name (1).jsonl`，
+     * 带扩展名的前缀匹配不到它。这里用 `stem%`，同时覆盖原始名和全部 ` (N)` 副本。
+     */
     private fun findUri(ctx: Context, name: String): Uri? {
         val resolver = ctx.contentResolver
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
         resolver.query(
             collection,
             arrayOf(MediaStore.Downloads._ID),
-            "${MediaStore.Downloads.DISPLAY_NAME} = ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?",
-            arrayOf(name, "$REL/"),
-            "${MediaStore.Downloads._ID} ASC",
-        )?.use { if (it.moveToFirst()) return Uri.withAppendedPath(collection, it.getLong(0).toString()) }
-        resolver.query(
-            collection,
-            arrayOf(MediaStore.Downloads._ID),
             "${MediaStore.Downloads.DISPLAY_NAME} LIKE ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?",
-            arrayOf("$name%", "$REL/"),
-            "${MediaStore.Downloads._ID} ASC",
+            arrayOf(namePattern(name), "$REL/"),
+            "${MediaStore.Downloads._ID} DESC",
         )?.use { if (it.moveToFirst()) return Uri.withAppendedPath(collection, it.getLong(0).toString()) }
         return null
     }
 
     private fun insert(ctx: Context, name: String): Uri {
+        runCatching { insertWithName(ctx, name) }.getOrNull()?.let { return it }
+        // MediaStore 对同名文件去重到上限后会抛 "Failed to build unique file"；
+        // 改用带毫秒时间戳的文件名，读取时仍能用 stem% 前缀匹配到。
+        val fallback = "${stemOf(name)}-${System.currentTimeMillis()}.jsonl"
+        return insertWithName(ctx, fallback)
+    }
+
+    private fun insertWithName(ctx: Context, displayName: String): Uri {
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.DISPLAY_NAME, displayName)
             // octet-stream 没有对应扩展名，MediaStore 才不会把 .jsonl 改成 .json
             put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
             put(MediaStore.Downloads.RELATIVE_PATH, "$REL/")
@@ -306,7 +351,7 @@ object Jsonl {
         // IS_PENDING 默认 0，不用显式写：ContentValues.put 的 Byte/Short/Integer
         // 重载在 Kotlin 里会解析歧义，写 0 编译不过。
         return ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: throw IllegalStateException("MediaStore 拒绝创建 $name")
+            ?: throw IllegalStateException("MediaStore 拒绝创建 $displayName")
     }
 
     private fun publicDir(): File = File(

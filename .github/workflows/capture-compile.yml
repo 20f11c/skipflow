@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   compile-capture:
@@ -40,3 +40,27 @@ jobs:
           name: capture-debug
           path: capture/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish capture debug APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=debug
+          CAP_VER=$(grep -oP 'versionName = "\K[^"]+' capture/build.gradle.kts | head -1)
+          CAP_CODE=$(grep -oP 'versionCode = \K\d+' capture/build.gradle.kts | head -1)
+          cp capture/build/outputs/apk/debug/*.apk capture-debug.apk
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "SkipFlow · 最新调试包" --notes "capture-version: ${CAP_VER}
+capture-code: ${CAP_CODE}" --prerelease
+          else
+            gh release upload "$TAG" capture-debug.apk --clobber
+            NOTES=$(gh release view "$TAG" --json body -q .body)
+            # 只更新采集器版本标记，保留主应用标记和正文
+            NOTES=$(printf '%s\n' "$NOTES" | sed '/^capture-version:/d; /^capture-code:/d')
+            NOTES="${NOTES}
+
+capture-version: ${CAP_VER}
+capture-code: ${CAP_CODE}"
+            gh release edit "$TAG" --notes "$NOTES"
+          fi
+          echo "采集器下载：https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/capture-debug.apk"
