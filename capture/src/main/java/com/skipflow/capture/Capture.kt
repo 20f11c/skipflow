@@ -80,6 +80,8 @@ object Capture {
     fun dayStamp(at: Long = System.currentTimeMillis()): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(at))
 
+    fun nodesFileFor(at: Long): String = "snapshots-${dayStamp(at)}.jsonl"
+
     fun scenesFileFor(at: Long): String = "scenes-v3-${dayStamp(at)}.jsonl"
 
     private fun sha256(value: String): String {
