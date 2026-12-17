@@ -18,6 +18,44 @@ object RuleEvaluator {
         else -> null
     }
 
+    /**
+     * 判断规则的判据是否成立（不要求 action 能映射为可执行动作）。
+     *
+     * `wait` / `none` 在规则引擎里不产生动作，因此 [evaluate] 会返回 null；
+     * 但采集器需要识别「广告角标」这种只识别不动作的规则，所以单独提供本函数。
+     */
+    fun matchesCondition(
+        spec: RuleSpec,
+        regexes: List<Regex>,
+        nodes: List<RuleNode>,
+        pageText: String,
+        frameW: Int,
+        frameH: Int,
+    ): Boolean {
+        if (spec.require.isNotEmpty() &&
+            !spec.require.all { it.isNotBlank() && pageText.contains(it) }
+        ) return false
+        if (spec.requireState.isNotBlank() && !matchNodeStateNamed(spec.requireState, nodes)) {
+            return false
+        }
+        if (spec.minPageTextLen >= 0 && pageText.length < spec.minPageTextLen) return false
+        if (spec.minNodes >= 0 && nodes.size < spec.minNodes) return false
+        if (spec.exclude.any { it.isNotBlank() && pageText.contains(it) }) return false
+        if (spec.excludeState.isNotBlank() && matchNodeStateNamed(spec.excludeState, nodes)) {
+            return false
+        }
+        return when (spec.type) {
+            "pageText" -> matchText(spec, regexes, pageText)
+            "viewId" -> matchViewId(spec, nodes)
+            "className" -> matchClassName(spec, nodes, pageText)
+            "sparse" -> matchSparse(spec, nodes, pageText)
+            "adBadge" -> matchAdBadge(spec, nodes, frameW, frameH)
+            "nodeState" -> matchNodeState(spec, nodes)
+            "clickText" -> clickTarget(spec, nodes, frameW, frameH) != null
+            else -> false
+        }
+    }
+
     fun evaluate(
         spec: RuleSpec,
         regexes: List<Regex>,
@@ -27,35 +65,10 @@ object RuleEvaluator {
         frameH: Int,
     ): RuleEvaluation? {
         val action = actionKindOf(spec.action) ?: return null
-
-        if (spec.require.isNotEmpty() &&
-            !spec.require.all { it.isNotBlank() && pageText.contains(it) }
-        ) return null
-
-        if (spec.requireState.isNotBlank() && !matchNodeStateNamed(spec.requireState, nodes)) {
-            return null
-        }
-
-        if (spec.minPageTextLen >= 0 && pageText.length < spec.minPageTextLen) return null
-        if (spec.minNodes >= 0 && nodes.size < spec.minNodes) return null
-
-        if (spec.exclude.any { it.isNotBlank() && pageText.contains(it) }) return null
-        if (spec.excludeState.isNotBlank() && matchNodeStateNamed(spec.excludeState, nodes)) {
-            return null
-        }
-
-        when (spec.type) {
-            "pageText" -> if (!matchText(spec, regexes, pageText)) return null
-            "viewId" -> if (!matchViewId(spec, nodes)) return null
-            "className" -> if (!matchClassName(spec, nodes, pageText)) return null
-            "sparse" -> if (!matchSparse(spec, nodes, pageText)) return null
-            "adBadge" -> if (!matchAdBadge(spec, nodes, frameW, frameH)) return null
-            "nodeState" -> if (!matchNodeState(spec, nodes)) return null
-            "clickText" -> {
-                val targetId = clickTarget(spec, nodes, frameW, frameH) ?: return null
-                return RuleEvaluation(RuleActionKind.CLICK, targetId)
-            }
-            else -> return null
+        if (!matchesCondition(spec, regexes, nodes, pageText, frameW, frameH)) return null
+        if (spec.type == "clickText") {
+            val targetId = clickTarget(spec, nodes, frameW, frameH) ?: return null
+            return RuleEvaluation(RuleActionKind.CLICK, targetId)
         }
         return RuleEvaluation(action, null)
     }

@@ -95,7 +95,7 @@ jobs:
         run: gradle testDebugUnitTest --no-daemon --stacktrace
 
       - name: Compile debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug :capture:assembleDebug --no-daemon --stacktrace
 
       # main 分支额外编译正式版（release 包，R8 混淆 + 资源压缩）
       - name: Compile release APK
@@ -112,7 +112,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            capture/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       # 只有 dev 分支和手动触发才发布调试包；main 只验证可编译。

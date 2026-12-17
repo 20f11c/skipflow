@@ -14,5 +14,8 @@ java {
 }
 
 dependencies {
+    // org.json: Android runtime 自带；JVM 编译/单测需要显式依赖。
+    compileOnly("org.json:json:20240303")
+    testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
 }
