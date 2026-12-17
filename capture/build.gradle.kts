@@ -21,8 +21,8 @@ android {
         applicationId = "com.skipflow.capture"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 7
+        versionName = "1.3.0"
     }
 
     signingConfigs {
@@ -72,9 +72,13 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // 采集器共用主 App 打包的规则资产，不另存一份副本，避免规则更新后两处漂移。
+    sourceSets["main"].assets.srcDir("../app/src/main/assets")
 }
 
 dependencies {
+    implementation(project(":core:rules"))
     implementation("androidx.core:core-ktx:1.18.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation(platform("androidx.compose:compose-bom:2026.06.01"))

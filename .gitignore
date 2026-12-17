@@ -40,3 +40,5 @@ keystore/
 /*.xml
 
 /core/rules/build
+
+/capture/build

@@ -169,6 +169,7 @@ object RuleParser {
             cooldownMs = obj.optLong("cooldownMs", DEFAULT_COOLDOWN_MS).coerceAtLeast(0L),
             confirmMs = obj.optLong("confirmMs", 0L).coerceAtLeast(0L),
             skipGuardrails = obj.optBoolean("skipGuardrails", false),
+            markAsAd = if (obj.has("markAsAd")) obj.optBoolean("markAsAd", false) else (type == "adBadge"),
             switch = obj.optString("switch", ""),
             minAppVersion = obj.textOrNull("minAppVersion") ?: "",
             note = obj.textOrNull("note") ?: "",

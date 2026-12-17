@@ -50,11 +50,13 @@ object Jsonl {
      * `streams` 是普通 HashMap，不加锁可能写坏流或丢数据。
      */
     @Synchronized
-    fun append(ctx: Context, name: String, line: String) {
-        val bytes = line.toByteArray(Charsets.UTF_8)
+    fun append(ctx: Context, name: String, line: String): Boolean {
+        // 每条记录必须以换行结束，避免半写入的行和下一条记录粘在一起。
+        val payload = if (line.endsWith("\n")) line else "$line\n"
+        val bytes = payload.toByteArray(Charsets.UTF_8)
         val cached = streams[name]
         if (cached != null) {
-            if (runCatching { cached.write(bytes); cached.flush() }.isSuccess) return
+            if (runCatching { cached.write(bytes); cached.flush() }.isSuccess) return true
             runCatching { cached.close() }
             streams.remove(name)
         }
@@ -64,14 +66,65 @@ object Jsonl {
             out.write(bytes)
             out.flush()
             lastError = null
+        }.onSuccess {
+            return true
         }.onFailure { e ->
+            streams.remove(name)?.let { runCatching { it.close() } }
             // 只记 message 会丢掉关键线索：IOException 和 SecurityException
             // 的 message 可能都是 "Permission denied"，但成因完全不同。
             // 这里带上异常类型，必要时附上最内层 cause。
             val cause = generateSequence(e) { it.cause }.last()
             lastError = "${e.javaClass.simpleName}: ${e.message}" +
                 if (cause !== e) " / ${cause.javaClass.simpleName}: ${cause.message}" else ""
-            appendPrivate(ctx, name, bytes)
+        }
+        // 公共目录写入失败时退回应用私有目录，尽量保证数据不丢；
+        // 但返回值仍是 false，让标注流程明确报告失败、不推进 Scene 序号。
+        runCatching { appendPrivate(ctx, name, bytes) }
+        return false
+    }
+
+    /**
+     * 流式读当天某类数据：逐行回调，不把整份文件（快照文件可能数百 MB）读进内存。
+     * 回调异常会终止扫描；读取失败原因写入 [lastError]。
+     */
+    fun forEachLine(ctx: Context, name: String, onLine: (String) -> Unit) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = ctx.contentResolver
+                resolver.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    arrayOf(MediaStore.Downloads._ID),
+                    "${MediaStore.Downloads.DISPLAY_NAME} LIKE ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?",
+                    arrayOf("$name%", "$REL/"),
+                    "${MediaStore.Downloads._ID} ASC",
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val uri = Uri.withAppendedPath(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0).toString(),
+                        )
+                        resolver.openInputStream(uri)?.bufferedReader()?.use { r ->
+                            while (true) {
+                                val line = r.readLine() ?: break
+                                if (line.isNotBlank()) onLine(line)
+                            }
+                        }
+                    }
+                }
+            } else {
+                publicDir().listFiles()?.filter { it.name.startsWith(name) }?.sortedBy { it.name }
+                    ?.forEach { f ->
+                        f.bufferedReader().use { r ->
+                            while (true) {
+                                val line = r.readLine() ?: break
+                                if (line.isNotBlank()) onLine(line)
+                            }
+                        }
+                    }
+            }
+        }.onFailure {
+            val cause = generateSequence(it) { c -> c.cause }.last()
+            lastError = "${it.javaClass.simpleName}: ${it.message}" +
+                if (cause !== it) " / ${cause.javaClass.simpleName}: ${cause.message}" else ""
         }
     }
 
@@ -176,6 +229,38 @@ object Jsonl {
         streams.clear()
     }
 
+    /**
+     * 用一份完整内容替换文件。
+     *
+     * 仅用于 Scene / ContentSession 这类“逻辑上一条最终实体”的小文件：
+     * 每次状态变化都写回最新实体，避免把 snapshotCount 的中间值当成多条 Scene。
+     * Snapshot 与 Label 仍走只追加的 [append]。
+     */
+    @Synchronized
+    fun replace(ctx: Context, name: String, content: String): Boolean {
+        closeStream(name)
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = ctx.contentResolver
+                val uri = findUri(ctx, name) ?: insert(ctx, name)
+                val out = resolver.openOutputStream(uri, "wt")
+                    ?: throw IllegalStateException("openOutputStream 返回空")
+                out.use { it.write(bytes); it.flush() }
+            } else {
+                val f = File(publicDir(), name)
+                f.parentFile?.mkdirs()
+                FileOutputStream(f, false).use { it.write(bytes) }
+            }
+            lastError = null
+            true
+        }.onFailure { e ->
+            val cause = generateSequence(e) { it.cause }.last()
+            lastError = "${e.javaClass.simpleName}: ${e.message}" +
+                if (cause !== e) " / ${cause.javaClass.simpleName}: ${cause.message}" else ""
+        }.getOrDefault(false)
+    }
+
     // ------------------------------------------------------------ 内部
 
     private fun openAppend(ctx: Context, name: String): OutputStream {
@@ -230,11 +315,10 @@ object Jsonl {
     )
 
     private fun appendPrivate(ctx: Context, name: String, bytes: ByteArray) {
-        val base = ctx.getExternalFilesDir(null) ?: return
-        runCatching {
-            val dir = File(base, "capture").apply { mkdirs() }
-            FileOutputStream(File(dir, name), true).use { it.write(bytes) }
-        }
+        val base = ctx.getExternalFilesDir(null)
+            ?: throw IllegalStateException("外部私有目录不可用")
+        val dir = File(base, "capture").apply { mkdirs() }
+        FileOutputStream(File(dir, name), true).use { it.write(bytes) }
     }
 
     private fun closeStream(name: String) {

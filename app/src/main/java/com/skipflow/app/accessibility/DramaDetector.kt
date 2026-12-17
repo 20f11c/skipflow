@@ -353,15 +353,24 @@ class DramaDetector(private val service: AccessibilityService) {
             }
         }
         
-        // 订阅规则优先；规则包未命中或被护栏拦下时回退到内置规则
+        // 订阅规则优先；只有规则包“没有命中/未加载”时才回退内置规则。
+        // 如果某条订阅规则已经命中判据，但被确认计时、规则冷却或限流抑制，
+        // 本轮必须等待，不能回退到内置规则绕过这些状态检查。
         var action = RuleEngine.match(service, nodes, pageText, frameW, frameH, fgPkg)
-            ?: DramaRules.match(nodes, pageText, frameW, frameH, fgPkg)
+        val ruleSuppressed = action == null && RuleEngine.isLastMatchSuppressed()
+        if (action == null && !ruleSuppressed) {
+            action = DramaRules.match(nodes, pageText, frameW, frameH, fgPkg)
+        }
 
         // 规则没命中，但可能是「确认时间还没等够」而不是「不是广告」。
         // 这时主动安排一次短延迟重扫，而不是干等下一个界面事件 ——
         // 内容事件被 350ms 节流挡掉、或页面静止不产生事件时，
         // 光靠事件碰运气会把响应拖到 1 秒以上。
         // 引擎会回报「还有规则在等确认」以及还要等多久。
+        if (action == null && ruleSuppressed) {
+            val delay = RuleEngine.suppressedRetryDelayMs()
+            if (delay > 0L) scheduleRetry(delay, "规则抑制(${RuleEngine.lastMatchSuppressedReason ?: "unknown"})")
+        }
         if (action == null) {
             val wait = RuleEngine.pendingConfirmWaitMs(fgPkg)
             if (wait > 0L) {
@@ -372,7 +381,8 @@ class DramaDetector(private val service: AccessibilityService) {
                 // 400ms 那档对「等确认」这种持续状态太密了。
                 if (nowMs - lastConfirmLogAt >= 2_000L) {
                     lastConfirmLogAt = nowMs
-                    DevLog.event("scan", "判据命中，等确认 ${wait}ms")
+                    val ruleId = RuleEngine.lastPendingRuleId ?: "?"
+                    DevLog.event("scan", "判据命中(${ruleId})，等确认 ${wait}ms")
                 }
                 scheduleRetry(wait.coerceAtLeast(60L), "等待规则确认(${wait}ms)")
             }

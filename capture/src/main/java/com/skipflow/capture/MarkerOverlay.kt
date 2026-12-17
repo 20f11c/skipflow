@@ -59,6 +59,9 @@ object MarkerOverlay {
     private var root: FrameLayout? = null
     private var label: TextView? = null
     private var meta: TextView? = null
+    private var statsView: TextView? = null
+    private var adButton: TextView? = null
+    private var statsRefresh: Runnable? = null
     private var ring: BorderRing? = null
     private var spinner: Spinner? = null
     private var wm: WindowManager? = null
@@ -69,6 +72,7 @@ object MarkerOverlay {
     private var lastNodes = 0
     private var resetTask: Runnable? = null
     private var watchdog: Runnable? = null
+    private var slowHint: Runnable? = null
 
     fun isShowing(): Boolean = root != null
 
@@ -85,30 +89,74 @@ object MarkerOverlay {
         val spin = Spinner(ctx).apply { visibility = View.GONE }
 
         val lab = TextView(ctx).apply {
-            text = "标记广告"
+            text = "广告标记"
             setTextColor(Color.WHITE)
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
         }
         val metaView = TextView(ctx).apply {
-            text = "拖我"
+            text = "点广告 → 标记"
             setTextColor(Color.parseColor("#8AFFFFFF"))
             textSize = 9.5f
             maxLines = 1
             maxWidth = dpI(150)
         }
 
-        val content = LinearLayout(ctx).apply {
+        val statsTextView = TextView(ctx).apply {
+            text = "规则 0 · 手动 0 · 回填 0 · 合计 0"
+            setTextColor(Color.parseColor("#B8FFFFFF"))
+            textSize = 9f
+            maxLines = 1
+            maxWidth = dpI(190)
+        }
+
+        fun actionButton(text: String): TextView = TextView(ctx).apply {
+            this.text = text
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(dpI(8), dpI(4), dpI(8), dpI(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12f).toFloat()
+                setColor(Color.parseColor("#334DA3FF"))
+            }
+            isClickable = true
+        }
+        val adView = actionButton("广告").apply {
+            setOnClickListener { mark(Labels.AD) }
+        }
+
+        val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpI(14), dpI(11), dpI(14), dpI(11))
             addView(spin, LinearLayout.LayoutParams(dpI(12), dpI(12)).apply { rightMargin = dpI(7) })
             addView(lab)
             addView(metaView, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { leftMargin = dpI(8) })
+        }
+        val actions = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(adView)
+        }
+        val content = LinearLayout(ctx).apply {
+            // 两行布局：宽度受控，避免在窄屏上超出看门狗阈值而被自动关闭。
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpI(14), dpI(9), dpI(14), dpI(9))
+            addView(header, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ))
+            addView(statsTextView, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dpI(4) })
+            addView(actions, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dpI(6) })
         }
 
         val pill = FrameLayout(ctx).apply {
@@ -204,7 +252,10 @@ object MarkerOverlay {
                     if (dragging) {
                         prefs.edit().putInt(KEY_X, layout.x).putInt(KEY_Y, layout.y).apply()
                     }
-                    if (isTap) mark()
+                    if (isTap) {
+                        // 只有「广告」一个标记按钮；规则没识别到广告时由用户补标。
+                        meta?.text = "点「广告」补标"
+                    }
                     true
                 }
 
@@ -215,6 +266,8 @@ object MarkerOverlay {
         root = pill
         label = lab
         meta = metaView
+        statsView = statsTextView
+        adButton = adView
         ring = ringView
         spinner = spin
         lp = layout
@@ -233,11 +286,14 @@ object MarkerOverlay {
                     ).show()
                 }
             }
+            startStatsRefresh()
             true
         }.getOrElse {
             root = null
             label = null
             meta = null
+            statsView = null
+            adButton = null
             ring = null
             spinner = null
             false
@@ -249,15 +305,47 @@ object MarkerOverlay {
         busy = false
         resetTask?.let { v.removeCallbacks(it) }
         watchdog?.let { v.removeCallbacks(it) }
+        slowHint?.let { v.removeCallbacks(it) }
+        watchdog = null
+        slowHint = null
         runCatching { wm?.removeView(v) }
         root = null
         label = null
         meta = null
+        statsView = null
+        adButton = null
         ring = null
         spinner = null
+        statsRefresh?.let { v.removeCallbacks(it) }
+        statsRefresh = null
     }
 
     // ---------------------------------------------------------------- 状态
+
+    /**
+     * 悬浮窗也显示今日广告统计：规则 / 手动 / 时间线回填 / 合计。
+     * 每 3 秒在后台线程读一次 labels-v3，只更新 TextView，不占用采集 worker。
+     */
+    private fun startStatsRefresh() {
+        val v = root ?: return
+        statsRefresh?.let { v.removeCallbacks(it) }
+        val task = object : Runnable {
+            override fun run() {
+                if (root == null) return
+                val ctx = appCtx ?: return
+                Thread {
+                    val s = runCatching { Labels.summary(ctx) }.getOrNull() ?: Labels.Summary()
+                    v.post {
+                        if (root == null) return@post
+                        statsView?.text = "规则 ${s.ruleAd} · 手动 ${s.manualAd} · 回填 ${s.timelineAd} · 合计 ${s.adSnapshots}"
+                    }
+                }.start()
+                v.postDelayed(this, 3_000L)
+            }
+        }
+        statsRefresh = task
+        v.post(task)
+    }
 
     private fun press(v: View, down: Boolean) {
         val anim = v.animate().setDuration(if (down) 70 else 190)
@@ -272,17 +360,19 @@ object MarkerOverlay {
 
     private fun idle() {
         busy = false
-        label?.text = "标记广告"
+        label?.text = "广告标记"
         label?.setTextColor(Color.WHITE)
-        meta?.text = if (lastNodes > 0) "上次 $lastNodes 节点" else "拖我 · 长按收起"
+        meta?.text = if (lastNodes > 0) "上次 $lastNodes 节点 · 拖我" else "点广告 → 标记 · 长按收起"
         meta?.setTextColor(Color.parseColor("#8AFFFFFF"))
+        setActionEnabled(true)
         spinner?.stop()
         spinner?.visibility = View.GONE
         ring?.stop()
         tintPill(null)
     }
 
-    private fun mark() {
+    /** 点击广告按钮：即时采集当前 Snapshot，再写 Snapshot 页面标签。 */
+    private fun mark(labelValue: String = Labels.AD) {
         val v = root ?: return
         appCtx ?: return
         if (busy) return
@@ -293,6 +383,7 @@ object MarkerOverlay {
         }
         resetTask?.let { v.removeCallbacks(it) }
         busy = true
+        setActionEnabled(false)
         label?.text = "抓取中…"
         label?.setTextColor(Color.WHITE)
         meta?.text = "正在读节点树"
@@ -301,15 +392,26 @@ object MarkerOverlay {
         spinner?.start()
         ring?.sweep(TINT)
 
-        // 兜底：服务那边万一没回调，4 秒后自己收尾，别永远转圈
+        // 节点树遍历一次可能超过 3 秒；服务端手动任务截止时间 25 秒，
+        // 悬浮窗看门狗必须比它稍长，不能在服务仍在正常读取时误报“超时”。
         watchdog?.let { v.removeCallbacks(it) }
         val wd = Runnable {
-            if (busy) settle(false, "超时没返回", 0)
+            if (busy) settle(false, "读取超时，请重试", 0)
         }
         watchdog = wd
-        v.postDelayed(wd, 4000)
+        v.postDelayed(wd, 28_000)
+        // 读取较慢时给用户一个进度提示（不是失败），超过 2.5 秒切换文案。
+        val slowHint = Runnable {
+            if (busy) {
+                meta?.text = "读取较慢，继续等待…"
+                meta?.setTextColor(Color.parseColor("#8AFFFFFF"))
+            }
+        }
+        this.slowHint?.let { v.removeCallbacks(it) }
+        this.slowHint = slowHint
+        v.postDelayed(slowHint, 2_500)
 
-        svc.captureAndMark { result ->
+        svc.captureAndMark(labelValue) { result ->
             v.post {
                 if (!busy) return@post
                 if (result.ok) lastNodes = result.nodes
@@ -321,6 +423,8 @@ object MarkerOverlay {
     private fun settle(ok: Boolean, detail: String, nodes: Int) {
         val v = root ?: return
         busy = false
+        slowHint?.let { v.removeCallbacks(it) }
+        slowHint = null
         watchdog?.let { v.removeCallbacks(it) }
         watchdog = null
         spinner?.stop()
@@ -332,6 +436,7 @@ object MarkerOverlay {
         label?.setTextColor(c)
         meta?.text = detail.take(26)
         meta?.setTextColor(Color.argb(0xE6, Color.red(c), Color.green(c), Color.blue(c)))
+        setActionEnabled(false)
 
         val hctx = appCtx
         if (hctx != null) {
@@ -356,6 +461,13 @@ object MarkerOverlay {
                 v.translationX = seq[i] + (seq[i + 1] - seq[i]) * (p - i)
             }
             start()
+        }
+    }
+
+    private fun setActionEnabled(enabled: Boolean) {
+        listOf(adButton).forEach { b ->
+            b?.isEnabled = enabled
+            b?.alpha = if (enabled) 1f else 0.45f
         }
     }
 

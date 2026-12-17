@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "抖音",
   "package": "com.ss.android.ugc.aweme",
-  "version": "2026.12.13.7",
+  "version": "2026.12.13.8",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "switches": [
@@ -32,7 +32,8 @@
       "action": "swipeUp",
       "confirmMs": 800,
       "cooldownMs": 2000,
-      "skipGuardrails": true
+      "skipGuardrails": true,
+      "markAsAd": true
     },
     {
       "id": "dy-ad-badge",
@@ -54,7 +55,8 @@
       "confirmMs": 400,
       "cooldownMs": 2000,
       "skipGuardrails": true,
-      "minAppVersion": "1.0.0"
+      "minAppVersion": "1.0.0",
+      "markAsAd": true
     },
     {
       "id": "dy-commerce",
@@ -77,7 +79,8 @@
       "cooldownMs": 2500,
       "skipGuardrails": true,
       "switch": "ecommerce",
-      "minAppVersion": "1.0.0"
+      "minAppVersion": "1.0.0",
+      "markAsAd": true
     },
     {
       "id": "dy-ecom-proof",
@@ -104,7 +107,8 @@
       "cooldownMs": 2500,
       "skipGuardrails": true,
       "switch": "ecommerce",
-      "minAppVersion": "1.0.0"
+      "minAppVersion": "1.0.0",
+      "markAsAd": true
     },
     {
       "id": "dy-shop-tag",
@@ -127,7 +131,8 @@
       "cooldownMs": 2500,
       "skipGuardrails": true,
       "switch": "ecommerce",
-      "minAppVersion": "1.0.0"
+      "minAppVersion": "1.0.0",
+      "markAsAd": true
     },
     {
       "id": "dy-live-card",
@@ -150,7 +155,8 @@
       "cooldownMs": 3000,
       "skipGuardrails": true,
       "switch": "live",
-      "minAppVersion": "1.0.0"
+      "minAppVersion": "1.0.0",
+      "markAsAd": true
     },
     {
       "id": "dy-live-selling",
@@ -174,7 +180,8 @@
       "cooldownMs": 3000,
       "skipGuardrails": true,
       "switch": "live",
-      "minAppVersion": "1.0.0"
+      "minAppVersion": "1.0.0",
+      "markAsAd": true
     }
   ]
 }

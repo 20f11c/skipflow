@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "红果免费短剧",
   "package": "com.phoenix.read",
-  "version": "2026.12.17.2",
+  "version": "2026.12.17.3",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "rules": [
@@ -25,7 +25,8 @@
       },
       "action": "swipeUp",
       "immediate": true,
-      "switch": "autoplay"
+      "switch": "autoplay",
+      "markAsAd": false
     },
     {
       "id": "interstitial-countdown",
@@ -37,7 +38,8 @@
         ]
       },
       "action": "wait",
-      "switch": "adskip"
+      "switch": "adskip",
+      "markAsAd": true
     },
     {
       "id": "live-ad-render-view",
@@ -50,7 +52,8 @@
       },
       "action": "swipeUp",
       "cooldownMs": 6000,
-      "switch": "adskip"
+      "switch": "adskip",
+      "markAsAd": true
     },
     {
       "id": "ad-container",
@@ -64,7 +67,8 @@
       },
       "action": "swipeUp",
       "cooldownMs": 3000,
-      "switch": "adskip"
+      "switch": "adskip",
+      "markAsAd": true
     },
     {
       "id": "playable-ad-texture",
@@ -78,7 +82,8 @@
       },
       "action": "swipeUp",
       "cooldownMs": 3000,
-      "switch": "adskip"
+      "switch": "adskip",
+      "markAsAd": true
     },
     {
       "id": "skip-button",
@@ -96,7 +101,8 @@
       },
       "action": "click",
       "cooldownMs": 1500,
-      "switch": "adskip"
+      "switch": "adskip",
+      "markAsAd": true
     },
     {
       "id": "ad-badge",
@@ -109,7 +115,8 @@
         "region": "topRight"
       },
       "action": "none",
-      "switch": "adskip"
+      "switch": "adskip",
+      "markAsAd": true
     },
     {
       "id": "ad-coupon-overlay",
@@ -124,7 +131,8 @@
       "confirmMs": 400,
       "cooldownMs": 2000,
       "skipGuardrails": true,
-      "switch": "adskip"
+      "switch": "adskip",
+      "markAsAd": true
     },
     {
       "id": "sparse-fallback",
@@ -137,7 +145,8 @@
       "action": "swipeUp",
       "confirmMs": 800,
       "cooldownMs": 3000,
-      "switch": "adskip"
+      "switch": "adskip",
+      "markAsAd": true
     }
   ],
   "switches": [

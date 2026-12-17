@@ -69,16 +69,44 @@ object RuleEngine {
     private var switchDefaults: Map<String, Boolean> = emptyMap()
 
     /**
-     * ruleId → 该规则本轮连续命中的起始时刻，用于 confirmMs 确认。
-     *
-     * 只看「这条规则的条件是否连续成立」，不再用整页 pageText 的指纹：
-     * 抖音点赞数、播放/暂停、推荐人数每秒都在变，整页文案几乎每次都不同，
-     * 指纹一变就把确认计时清零，导致判据一直命中却永远等不满 confirmMs。
+     * 规则确认计时器：只看「这条规则的条件是否连续成立」，不再用整页
+     * pageText 的指纹（点赞数/播放按钮等无关变化不再打断确认）。
      */
-    private val confirmSince = HashMap<String, Long>()
+    private val confirmTracker = RuleConfirmationTracker { SystemClock.elapsedRealtime() }
+
+    /** 规则的 per-rule 动作冷却（cooldownMs）。 */
+    private val ruleCooldown = RuleCooldownTracker { SystemClock.elapsedRealtime() }
 
     /** 本次扫描中判据仍然命中的规则 id；未命中的在扫描结束时清掉计时。 */
     private val matchedInScan = HashSet<String>()
+
+    /** 本轮实际执行过判据求值的规则 id（提前返回后未求值的不计入）。 */
+    private val evaluatedInScan = HashSet<String>()
+
+    /** 最近一次判据命中但因确认未满足而中止的规则 id；没有则为空。 */
+    @Volatile
+    var lastPendingRuleId: String? = null
+        private set
+
+    /** 最近一次 match 中因确认等待而返回 null 时的剩余时间（毫秒）。 */
+    @Volatile
+    var lastPendingRemainMs: Long = 0L
+        private set
+
+    /**
+     * 上一次 match 的结果分类。null/空 = 规则包未命中或未加载；
+     * SUPPRESSED = 某条规则已命中判据，但被确认/冷却/限流抑制，调用方不能回退内置规则。
+     */
+    @Volatile
+    var lastMatchSuppressedRuleId: String? = null
+        private set
+
+    @Volatile
+    var lastMatchSuppressedReason: String? = null
+        private set
+
+    /** 是否有规则命中判据但被确认/冷却/限流抑制；这一轮应等待，不应回退内置规则。 */
+    fun isLastMatchSuppressed(): Boolean = lastMatchSuppressedRuleId != null
 
     /**
      * 上一轮匹配里，离「确认满足」还差多久（毫秒）；0 表示没有等待中的规则。
@@ -87,6 +115,10 @@ object RuleEngine {
      */
     @Volatile
     private var pendingConfirmWait = 0L
+
+    /** 产生 pendingConfirmWait 的前台包名，避免把 A 包的等待时间误用到 B 包。 */
+    @Volatile
+    private var pendingConfirmPackage: String? = null
 
     /**
      * 规则首次命中的时刻（uptimeMillis）。
@@ -109,8 +141,17 @@ object RuleEngine {
     var skippedByVersion: Set<String> = emptySet()
         private set
 
-    /** 还有多久该重扫（0 = 不需要）。 */
-    fun pendingConfirmWaitMs(pkg: String): Long = pendingConfirmWait
+    /** 还有多久该重扫（0 = 不需要）；只对产生等待的同一个包有效。 */
+    fun pendingConfirmWaitMs(pkg: String): Long =
+        if (pendingConfirmPackage == null || pendingConfirmPackage == pkg) pendingConfirmWait else 0L
+
+    /** 因规则冷却/限流被抑制时的重扫建议间隔（毫秒）。 */
+    fun suppressedRetryDelayMs(): Long = when (lastMatchSuppressedReason) {
+        "confirm" -> lastPendingRemainMs.coerceAtLeast(60L)
+        "cooldown" -> 250L
+        "throttle" -> MIN_GAP_MS.coerceAtLeast(60L)
+        else -> 0L
+    }
 
     /** 订阅被增删改或重新拉取后调用，下一次匹配重新编译。 */
     /**
@@ -141,6 +182,15 @@ object RuleEngine {
 
     fun invalidate() {
         generation++
+        // 规则包/开关被编辑后，上次扫描的确认计时、冷却和 pending 诊断已失去意义。
+        confirmTracker.clearAll()
+        ruleCooldown.clearAll()
+        pendingConfirmWait = 0L
+        pendingConfirmPackage = null
+        lastPendingRuleId = null
+        lastPendingRemainMs = 0L
+        lastMatchSuppressedRuleId = null
+        lastMatchSuppressedReason = null
     }
 
     /**
@@ -156,12 +206,18 @@ object RuleEngine {
         fgPkg: String,
     ): DramaAction? {
         matchedInScan.clear()
+        evaluatedInScan.clear()
+        pendingConfirmWait = 0L
+        pendingConfirmPackage = null
+        lastPendingRuleId = null
+        lastPendingRemainMs = 0L
+        lastMatchSuppressedRuleId = null
+        lastMatchSuppressedReason = null
         try {
             if (frameW <= 0 || frameH <= 0) return null
             val all = compiledRules(ctx)
             if (all.isEmpty()) return null
 
-            pendingConfirmWait = 0L
             val landscape = frameW > frameH
             val hasControls = DramaRules.hasPlaybackControls(pageText)
             val countdown = DramaRules.remainingCountdownSeconds(pageText)
@@ -176,40 +232,73 @@ object RuleEngine {
                 if (spec.switch.isNotEmpty()) {
                     val key = RuleSwitchStore.keyOf(rule.subId, spec.switch)
                     val defaultOn = switchDefaults[key] ?: true
-                    if (!RuleSwitchStore.isOn(ctx, key, defaultOn)) continue
+                    if (!RuleSwitchStore.isOn(ctx, key, defaultOn)) {
+                        confirmTracker.clear(spec.id)
+                        continue
+                    }
                 }
 
                 // 护栏 1：列表页（首页/详情/剧场）不触发任何动作，避免误点导航
                 // 抖音这类信息流 App 顶部必有「推荐/搜索」，规则显式声明 skipGuardrails 时跳过
-                if (listing && !spec.skipGuardrails) continue
+                if (listing && !spec.skipGuardrails) {
+                    // 被通用护栏拦下 = 本轮条件不成立，确认计时必须清零，
+                    // 不能把护栏期间的时间累计成“已确认”。
+                    confirmTracker.clear(spec.id)
+                    continue
+                }
 
                 // 护栏 2：正剧保护。只有 immediate 的规则（片尾）能越过它
                 // 抖音侧边必有「评论/收藏/分享」，同样按 skipGuardrails 跳过
-                if (hasControls && !spec.immediate && !spec.skipGuardrails) continue
+                if (hasControls && !spec.immediate && !spec.skipGuardrails) {
+                    confirmTracker.clear(spec.id)
+                    continue
+                }
 
                 // 护栏 3：倒计时窗口内不滑动（点击「跳过」仍然允许）
-                if (countdown != null && spec.action.startsWith("swipe")) continue
+                if (countdown != null && spec.action.startsWith("swipe")) {
+                    confirmTracker.clear(spec.id)
+                    continue
+                }
 
                 // 护栏 4：横屏只允许点击跳过按钮，不做任何滑动
-                if (landscape && spec.action.startsWith("swipe")) continue
+                if (landscape && spec.action.startsWith("swipe")) {
+                    confirmTracker.clear(spec.id)
+                    continue
+                }
 
+                evaluatedInScan += spec.id
                 val hit = evaluate(spec, rule.regexes, nodes, pageText, frameW, frameH) ?: continue
                 matchedInScan += spec.id
                 // 记下第一次判据命中的时刻，供检测器算响应耗时
                 if (firstHitAt == 0L) firstHitAt = SystemClock.uptimeMillis()
 
-                // 护栏 5：持久确认。同一段文案必须连续存在够 confirmMs 才算数，
+                // 规则自身的动作冷却：刚对同一规则动过手，在 cooldownMs 内
+                // 不重新进入 confirm 等待，也不让更低优先级规则趁冷却期命中。
+                val ruleKey = rule.subId + ":" + spec.id
+                if (!ruleCooldown.isReady(ruleKey, spec.cooldownMs)) {
+                    confirmTracker.clear(spec.id)
+                    pendingConfirmWait = 0L
+                    pendingConfirmPackage = null
+                    lastMatchSuppressedRuleId = spec.id
+                    lastMatchSuppressedReason = "cooldown"
+                    return null
+                }
+
+                // 护栏 5：持久确认。同一规则条件连续存在够 confirmMs 才算数，
                 // 用来吃掉「广告→正剧」那种只闪 400ms 的过渡帧。
                 // 稀疏树除外：检测器那边已经有一份 800ms 确认，重复计时会变 1.6s。
-                if (spec.confirmMs > 0 && spec.id != "sparse-fallback" &&
-                    !confirmHeld(spec.id, spec.confirmMs)
-                ) {
-                    // 记下还要等多久，让检测器安排一次精准重扫。
-                    // 判据命中了、只是确认没等够 —— 这时如果直接 return，
-                    // 下一次扫描要等界面事件或看门狗，响应会明显变慢。
-                    val remain = confirmRemainMs(spec.id, spec.confirmMs)
-                    if (remain > 0L) pendingConfirmWait = if (pendingConfirmWait == 0L) remain else minOf(pendingConfirmWait, remain)
-                    return null
+                if (spec.confirmMs > 0 && spec.id != "sparse-fallback") {
+                    val remain = confirmTracker.check(spec.id, spec.confirmMs)
+                    if (remain > 0L) {
+                        // 记下还要等多久，让检测器安排一次精准重扫。
+                        lastPendingRuleId = spec.id
+                        lastPendingRemainMs = remain
+                        pendingConfirmWait = if (pendingConfirmWait == 0L) remain else minOf(pendingConfirmWait, remain)
+                        pendingConfirmPackage = fgPkg
+                        lastMatchSuppressedRuleId = spec.id
+                        lastMatchSuppressedReason = "confirm"
+                        return null
+                    }
                 }
 
                 // 护栏 6：限流。只挡「真正要动手」的那一个，不挡扫描与判据。
@@ -219,9 +308,12 @@ object RuleEngine {
                         lastThrottleLogAt = now
                         Log.d(TAG, "订阅 ${rule.subId} 触发限流，暂停 ${MIN_GAP_MS}ms")
                     }
+                    lastMatchSuppressedRuleId = spec.id
+                    lastMatchSuppressedReason = "throttle"
                     return null
                 }
 
+                ruleCooldown.markAction(ruleKey)
                 val reason = reasonOf(spec)
                 Log.i(TAG, "规则命中: ${spec.id} → ${spec.action} ($reason)")
                 return DramaAction(
@@ -233,8 +325,11 @@ object RuleEngine {
             }
             return null
         } finally {
-            // 只有本轮仍命中的规则才保留确认计时；条件消失就重新计时。
-            confirmSince.keys.retainAll(matchedInScan)
+            // 只有本轮确实求值过且未命中的规则才清除确认计时。
+            // 提前命中返回后，后面的规则本轮没有求值，不能当作“条件消失”：
+            // 否则高优先级规则一出现，低优先级规则（如消费券浮层）的 400ms
+            // 确认就被清零，高优先级规则结束时又重新打印“判据命中，等确认 400ms”。
+            confirmTracker.clearEvaluatedMisses(evaluatedInScan.toSet(), matchedInScan.toSet())
         }
     }
 
@@ -298,28 +393,6 @@ object RuleEngine {
         if (count > MAX_PER_MINUTE) return false
         windowCount[subId] = count
         lastActionAt[subId] = now
-        return true
-    }
-
-    /** 距离该规则确认满足还差多少毫秒；没在计时中返回 [confirmMs]（即需重新开始）。 */
-    private fun confirmRemainMs(ruleId: String, confirmMs: Long): Long {
-        val first = confirmSince[ruleId] ?: return confirmMs
-        return (confirmMs - (SystemClock.elapsedRealtime() - first)).coerceAtLeast(0L)
-    }
-
-    /**
-     * 同一规则条件连续成立够时长才算命中；条件消失就重新计时。
-     *
-     * 计时起点是首次命中，之后每次扫描只要该规则仍然命中就继续累计，
-     * 不再受整页文案里无关内容（点赞数、播放/暂停按钮等）变化影响 ——
-     * 之前用整页 pageText 指纹，这些高频变化每帧都把确认清零，
-     * 表现为「判据命中，等确认 400ms」反复打印却永远不执行。
-     */
-    private fun confirmHeld(ruleId: String, confirmMs: Long): Boolean {
-        val now = SystemClock.elapsedRealtime()
-        val first = confirmSince.getOrPut(ruleId) { now }
-        if (now - first < confirmMs) return false
-        confirmSince.remove(ruleId)
         return true
     }
 
