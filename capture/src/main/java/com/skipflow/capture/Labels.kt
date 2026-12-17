@@ -30,6 +30,37 @@ object Labels {
         "labels-v3-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(at))}.jsonl"
 
     /**
+     * 同一 Snapshot 上的人工结论优先于派生标签：
+     * manual > manual_timeline（回填）> rule（规则自动）。
+     */
+    fun sourcePriority(source: String): Int = when (source) {
+        SOURCE_MANUAL -> 3
+        SOURCE_MANUAL_TIMELINE -> 2
+        else -> 1
+    }
+
+    /**
+     * 当天页面级标签的“当前有效结论”：同一 Snapshot 按来源优先级，
+     * 同来源按时间取最新。规则标签不会覆盖人工结论。
+     */
+    fun effectivePageLabels(ctx: Context): Map<String, Record> {
+        val bySnapshot = records(ctx)
+            .filter { it.targetType == "snapshot" && !it.targetId.isNullOrBlank() }
+            .groupBy { it.targetId!! }
+        val out = HashMap<String, Record>()
+        for ((id, list) in bySnapshot) {
+            out[id] = list.maxWithOrNull(
+                compareBy<Record>(
+                    { sourcePriority(it.source) },
+                    { it.at },
+                    { it.id },
+                )
+            ) ?: continue
+        }
+        return out
+    }
+
+    /**
      * 页面级当前标注：对同一 Snapshot 追加一条新 Label。写入失败返回 false。
      *
      * source 区分人工（manual）、规则自动（rule）和手动广告时间线回填
@@ -204,19 +235,14 @@ object Labels {
         return out
     }
 
-    /** 读取当天全部页面级标注：Snapshot ID → 当前（最后修订）标签。 */
-    fun load(ctx: Context): Map<String, String> {
-        val out = HashMap<String, String>()
-        records(ctx).filter { it.targetType == "snapshot" && !it.targetId.isNullOrBlank() }
-            .sortedBy { it.at }
-            .forEach { out[it.targetId!!] = it.label }
-        return out
-    }
+    /** 读取当天全部页面级标注：Snapshot ID → 当前有效标签。 */
+    fun load(ctx: Context): Map<String, String> =
+        effectivePageLabels(ctx).mapValues { it.value.label }
 
     /**
      * 页面级统计（采集器主界面用）。同一 Snapshot 有多条标签时：
-     * 人工（manual）优先，其次按时间取最新；规则标签与时间线回填标签分开计数，
-     * 避免同一个广告快照被重复统计。
+     * 人工（manual）优先于时间线回填，时间线回填优先于规则标签；
+     * 同来源按时间取最新。规则、时间线回填和人工分别计数，避免重复统计。
      */
     data class Summary(
         val manualAd: Int = 0,
@@ -224,6 +250,7 @@ object Labels {
         val manualUncertain: Int = 0,
         val ruleAd: Int = 0,
         val timelineAd: Int = 0,
+        val timelineNotAd: Int = 0,
         val adSnapshots: Int = 0,
         val labelledSnapshots: Int = 0,
     )
@@ -237,11 +264,12 @@ object Labels {
         var manualUncertain = 0
         var ruleAd = 0
         var timelineAd = 0
+        var timelineNotAd = 0
         var adSnapshots = 0
         for ((_, list) in bySnapshot) {
             val effective = list.maxWithOrNull(
                 compareBy<Record>(
-                    { if (it.source == SOURCE_MANUAL) 2 else 1 },
+                    { sourcePriority(it.source) },
                     { it.at },
                     { it.id },
                 )
@@ -251,6 +279,7 @@ object Labels {
                 effective.label == AD && effective.source == SOURCE_MANUAL -> manualAd++
                 effective.label == AD && effective.source == SOURCE_RULE -> ruleAd++
                 effective.label == AD && effective.source == SOURCE_MANUAL_TIMELINE -> timelineAd++
+                effective.label == NOT_AD && effective.source == SOURCE_MANUAL_TIMELINE -> timelineNotAd++
                 effective.label == NOT_AD && effective.source == SOURCE_MANUAL -> manualNotAd++
                 effective.label == UNCERTAIN && effective.source == SOURCE_MANUAL -> manualUncertain++
             }
@@ -261,6 +290,7 @@ object Labels {
             manualUncertain = manualUncertain,
             ruleAd = ruleAd,
             timelineAd = timelineAd,
+            timelineNotAd = timelineNotAd,
             adSnapshots = adSnapshots,
             labelledSnapshots = bySnapshot.size,
         )

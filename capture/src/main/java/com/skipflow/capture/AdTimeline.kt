@@ -10,6 +10,8 @@ data class AdAnchor(
     val anchorTs: Long,
     val windowMs: Long,
     val normalizedText: String,
+    /** 手动结论：ad / not_ad。用于同文本自动快照继承和抑制规则误标。 */
+    val label: String = Labels.AD,
 )
 
 object AdTimeline {

@@ -87,10 +87,10 @@ class CaptureService : AccessibilityService() {
     private val metrics = MetricsAggregator()
     private val scheduler = CollectionScheduler(metrics)
 
-    /** 手动标广告后的时间线锚点；只用于后续自动快照的同文本回填。 */
+    /** 最近一次人工页面结论（广告/非广告）的时间线锚点；用于同文本自动快照继承和抑制规则误标。 */
     @Volatile private var adAnchor: AdAnchor? = null
 
-    /** 本服务进程内已追加过手动时间线 ad 的快照 id，避免重复写标签。 */
+    /** 本服务进程内已追加过手动时间线标签的 key（结论:快照id），避免重复写标签。 */
     private val timelineLabelled = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** 时间线回填比较慢（要流式读当天快照文件），放到独立线程，不占采集 worker。 */
@@ -221,8 +221,9 @@ class CaptureService : AccessibilityService() {
     }
 
     /**
-     * 手动标记广告：以当前手动快照为锚点，在前后时间窗内把同一 Scene、
-     * 同 pkg、可见文本一致的自动快照追加为 ad（source=manual_timeline）。
+     * 手动页面结论（广告 / 非广告）：以当前手动快照为锚点，在前后时间窗内把同一
+     * Scene、同 pkg、可见文本一致的自动快照追加为同结论（source=manual_timeline）。
+     * 手动标记非广告也用于纠正规则此前误标的 ad。
      *
      * 不修改原始 Snapshot；只追加 Label，所以可追溯、可被 Dataset Builder 区分。
      * 流式读取当天 snapshots 文件，不把几百 MB 文件整份读进内存。
@@ -231,6 +232,7 @@ class CaptureService : AccessibilityService() {
         scene: EntityStore.Scene,
         anchorSnap: Capture.Snapshot,
         anchorNodes: org.json.JSONArray,
+        anchorLabel: String = Labels.AD,
     ) {
         val minutes = CollectorPolicy.backfillWindowMinutes(this)
         if (minutes <= 0) return
@@ -241,30 +243,31 @@ class CaptureService : AccessibilityService() {
             anchorTs = anchorSnap.ts,
             windowMs = minutes * 60_000L,
             normalizedText = AdTimeline.normalizedVisibleText(anchorNodes),
+            label = anchorLabel,
         )
-        // adAnchor 已在手动标注时同步登记；这里不要再写，避免连续手动标广告时
-        // 后台旧任务覆盖新锚点。
+        // adAnchor 已在手动标注时同步登记；这里按传入的 anchorLabel 扫描。
         if (anchor.normalizedText.isEmpty()) return
-        val alreadyAd = Labels.records(this)
-            .filter { it.targetType == "snapshot" && it.label == Labels.AD && !it.targetId.isNullOrBlank() }
-            .mapNotNull { it.targetId }
-            .toHashSet()
+        val effective = Labels.effectivePageLabels(this)
         val connected = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
         Jsonl.forEachLine(this, Capture.nodesFileFor(anchorSnap.ts)) { line ->
             val obj = runCatching { org.json.JSONObject(line) }.getOrNull() ?: return@forEachLine
             if (obj.optString("sceneId") != anchor.sceneId) return@forEachLine
             if (obj.optString("source") != "auto") return@forEachLine
             val id = obj.optString("id")
-            if (id.isBlank() || id == anchor.snapshotId || id in alreadyAd) return@forEachLine
+            if (id.isBlank() || id == anchor.snapshotId) return@forEachLine
+            val current = effective[id]
+            // 人工标注过的快照不被任何时间线标签覆盖；同结论已存在也不重复写。
+            if (current?.source == Labels.SOURCE_MANUAL) return@forEachLine
+            if (current?.label == anchor.label) return@forEachLine
             val ts = obj.optLong("ts", 0L)
             val nodes = obj.optJSONArray("nodes") ?: return@forEachLine
             if (!AdTimeline.matches(anchor, anchor.sceneId, anchor.pkg, ts, "auto", nodes)) return@forEachLine
             if (!connected.add(id)) return@forEachLine
-            if (!timelineLabelled.add(id)) return@forEachLine
+            if (!timelineLabelled.add("${anchor.label}:$id")) return@forEachLine
             Labels.markPage(
                 ctx = this,
                 snapshotId = id,
-                label = Labels.AD,
+                label = anchor.label,
                 source = Labels.SOURCE_MANUAL_TIMELINE,
                 anchorSnapshotId = anchor.snapshotId,
                 windowMinutes = minutes,
@@ -577,33 +580,65 @@ class CaptureService : AccessibilityService() {
                 RuleAdJudge.judge(this, scene.pkg, nodes, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
             }.getOrNull()
         } else null
-        if (verdict?.isAd == true) {
-            Labels.markPage(
-                ctx = this,
-                snapshotId = snap.id,
-                label = Labels.AD,
-                source = Labels.SOURCE_RULE,
-                ruleId = verdict.ruleId,
-                ruleVersion = verdict.ruleVersion,
-                rulePackage = verdict.rulePackage,
-                at = snap.ts,
-            )
+        val anchor = adAnchor
+        val anchorMatches = anchor != null &&
+            anchor.sceneId == scene.id &&
+            AdTimeline.matches(anchor, scene.id, scene.pkg, snap.ts, "auto", nodes)
+        // 人工结论优先：同文本自动快照继承「广告」或「非广告」，
+        // 继承非广告时不让规则再把它误写成广告。
+        if (anchorMatches) {
+            val anchorLabel = anchor!!.label
+            val ruleSaysAd = verdict?.isAd == true
+            // 同结论不重复：人工广告锚点 + 规则也判广告时，只保留规则标签；
+            // 人工广告锚点 + 规则没命中时，由时间线继承广告；人工非广告锚点时，
+            // 不写规则广告，由时间线写非广告（优先级高于 rule）。
+            if (anchorLabel == Labels.AD && ruleSaysAd) {
+                val existing = Labels.effectivePageLabels(this)[snap.id]
+                if (existing?.source == Labels.SOURCE_MANUAL && existing.label == Labels.NOT_AD) return
+                if (timelineLabelled.add("rule:${snap.id}") &&
+                    existing?.source != Labels.SOURCE_RULE
+                ) {
+                    Labels.markPage(
+                        ctx = this,
+                        snapshotId = snap.id,
+                        label = Labels.AD,
+                        source = Labels.SOURCE_RULE,
+                        ruleId = verdict!!.ruleId,
+                        ruleVersion = verdict.ruleVersion,
+                        rulePackage = verdict.rulePackage,
+                        at = snap.ts,
+                    )
+                }
+            } else if (timelineLabelled.add("$anchorLabel:${snap.id}")) {
+                Labels.markPage(
+                    ctx = this,
+                    snapshotId = snap.id,
+                    label = anchorLabel,
+                    source = Labels.SOURCE_MANUAL_TIMELINE,
+                    anchorSnapshotId = anchor.snapshotId,
+                    windowMinutes = (anchor.windowMs / 60_000L).toInt(),
+                    at = snap.ts,
+                )
+            }
+            return
         }
-        val anchor = adAnchor ?: return
-        if (anchor.sceneId != scene.id) return
-        if (!AdTimeline.matches(anchor, scene.id, scene.pkg, snap.ts, "auto", nodes)) return
-        // 已经由规则标过 ad 就不重复追加；人工/回填已有同一结论也不要重复。
-        if (verdict?.isAd == true) return
-        if (!timelineLabelled.add(snap.id)) return
-        Labels.markPage(
-            ctx = this,
-            snapshotId = snap.id,
-            label = Labels.AD,
-            source = Labels.SOURCE_MANUAL_TIMELINE,
-            anchorSnapshotId = anchor.snapshotId,
-            windowMinutes = (anchor.windowMs / 60_000L).toInt(),
-            at = snap.ts,
-        )
+        if (verdict?.isAd == true) {
+            val existing = Labels.effectivePageLabels(this)[snap.id]
+            // 人工已明确负向的页面，规则不得再追加 ad。
+            if (existing?.source == Labels.SOURCE_MANUAL && existing.label == Labels.NOT_AD) return
+            if (existing?.source != Labels.SOURCE_RULE) {
+                Labels.markPage(
+                    ctx = this,
+                    snapshotId = snap.id,
+                    label = Labels.AD,
+                    source = Labels.SOURCE_RULE,
+                    ruleId = verdict.ruleId,
+                    ruleVersion = verdict.ruleVersion,
+                    rulePackage = verdict.rulePackage,
+                    at = snap.ts,
+                )
+            }
+        }
     }
 
     // ------------------------------------------------------------ eligibility
@@ -939,11 +974,14 @@ class CaptureService : AccessibilityService() {
                 return
             }
             val labelled = Labels.markPage(this, saved.id, waiter.label, source = Labels.SOURCE_MANUAL)
-            if (labelled && waiter.label == Labels.AD) {
+            if (labelled && waiter.label in setOf(Labels.AD, Labels.NOT_AD)) {
+                // 结论改变时旧锚点必须失效；窗口为 0 时也只保留当前标注本身。
+                adAnchor = null
                 val minutes = CollectorPolicy.backfillWindowMinutes(this)
                 if (minutes > 0) {
                     // 先同步登记锚点，再后台扫描当天文件：扫描期间新保存的自动快照
-                    // 由 applyRuleLabelAndTimeline 继承，不会漏掉。
+                    // 由 applyRuleLabelAndTimeline 继承，不会漏掉。非广告同样登记，
+                    // 用于纠正规则此前误标以及阻止后续同文本自动快照再次被误标。
                     adAnchor = AdAnchor(
                         snapshotId = saved.id,
                         sceneId = scene.id,
@@ -951,12 +989,13 @@ class CaptureService : AccessibilityService() {
                         anchorTs = saved.ts,
                         windowMs = minutes * 60_000L,
                         normalizedText = AdTimeline.normalizedVisibleText(draft.nodes),
+                        label = waiter.label,
                     )
                 }
                 val sceneCopy = scene
                 val snapCopy = saved
                 val nodesCopy = draft.nodes
-                runCatching { backfillExecutor.execute { runCatching { backfillAdTimeline(sceneCopy, snapCopy, nodesCopy) } } }
+                runCatching { backfillExecutor.execute { runCatching { backfillAdTimeline(sceneCopy, snapCopy, nodesCopy, waiter.label) } } }
             }
             metrics.checkSucceeded(elapsedMs(startedNs), draft.nodes.length(), roots.windows, draft.roots.length())
             if (!labelled) {

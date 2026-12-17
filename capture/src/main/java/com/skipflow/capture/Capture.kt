@@ -23,7 +23,7 @@ object Capture {
     /** 对象结构仍为 V3 兼容格式；V4 运行时能力通过 collectorProtocolVersion 标识。 */
     const val SCHEMA_VERSION = 3
     const val COLLECTOR_PROTOCOL_VERSION = 4
-    const val COLLECTOR_VERSION = "1.3.3"
+    const val COLLECTOR_VERSION = "1.3.4"
     const val SNAPSHOT_POLICY_VERSION = SnapshotPolicy.VERSION
     private const val MAX_NODES = 1600
     private const val DAILY_LIMIT_BYTES = 80L * 1024 * 1024

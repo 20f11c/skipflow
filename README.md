@@ -102,10 +102,10 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 1. 打开采集器，开启无障碍服务，选择要采集的应用（空白名单不采集任何内容），打开「标注悬浮条」（需要「显示在其他应用上层」授权）。
 2. 打开目标应用正常刷，需要标注时点悬浮条上的「广告」或「非广告」。
-3. 采集器按 V4 运行时协议自动监测界面变化：事件与定时检查进入单一可取消调度器，分层变化检测（结构 / 语义 / 动态 / 无变化）决定保存策略，只对可见节点比较，忽略节点坐标抖动、离屏预加载节点和音源展示文字；**只有可见内容变化才写入（无变化不写，也不做周期心跳补写）**；规则判断复用主应用的共享规则核心和同一份规则包（`core/rules` + `app/src/main/assets/rules`），命中广告规则时保存 Snapshot 并追加 `source=rule` 的 `ad` Label，未命中只保存 Snapshot。悬浮窗有「广告」和「非广告」两个按钮，用于补标规则漏判或误判；点「广告」一次后，同 Scene、同可见文本、前后时间窗（默认 5 分钟，可在采集器设置）内的自动快照会追加 `source=manual_timeline` 的 `ad` Label，不需要再点结束。数据写到 `Download/DSH-Go/capture/`：
+3. 采集器按 V4 运行时协议自动监测界面变化：事件与定时检查进入单一可取消调度器，分层变化检测（结构 / 语义 / 动态 / 无变化）决定保存策略，只对可见节点比较，忽略节点坐标抖动、离屏预加载节点和音源展示文字；**只有可见内容变化才写入（无变化不写，也不做周期心跳补写）**；规则判断复用主应用的共享规则核心和同一份规则包（`core/rules` + `app/src/main/assets/rules`），命中广告规则时保存 Snapshot 并追加 `source=rule` 的 `ad` Label，未命中只保存 Snapshot。悬浮窗有「广告」和「非广告」两个按钮，用于补标规则漏判或误判；点任一按钮后，同 Scene、同可见文本、前后时间窗（默认 5 分钟，可在采集器设置）内的自动快照会追加相同结论的 `source=manual_timeline` Label（人工优先于时间线回填，时间线回填优先于规则标签），不需要再点结束。数据写到 `Download/DSH-Go/capture/`：
    - `snapshots-YYYY-MM-DD.jsonl`：一行一个 Snapshot（schemaVersion=3 兼容格式 + `collectorProtocolVersion=4` 可选元数据），含 sceneId、seq、windowId、roots、完整节点树，以及 `captureReason`、`changeFlags`、`baselineSnapshotId`、`signatureVersion`、`snapshotPolicyVersion`。
    - `scenes-v3-YYYY-MM-DD.jsonl`：每个 Scene 一条最终实体，运行中状态变化只覆盖该实体，不再追加重复状态行。
-   - `labels-v3-YYYY-MM-DD.jsonl`：追加式 Label V3，支持页面级（`ad` / `not_ad` / `uncertain`）、时间段 Segment、节点级和 Scene 备注；修订用 `supersedesLabelId` 保留历史。`source` 区分 `manual`（人工点广告）、`rule`（规则自动命中）和 `manual_timeline`（手动补标后的时间线回填）；规则标签来源与人工标签分开，便于训练时筛选。
+   - `labels-v3-YYYY-MM-DD.jsonl`：追加式 Label V3，支持页面级（`ad` / `not_ad` / `uncertain`）、时间段 Segment、节点级和 Scene 备注；修订用 `supersedesLabelId` 保留历史。`source` 区分 `manual`（人工点击）、`rule`（规则自动命中）和 `manual_timeline`（手动补标后的时间线回填）；手动结论优先，规则不会覆盖人工的 `not_ad`，便于训练时筛选。
    - `content-sessions-YYYY-MM-DD.jsonl`：可选的派生 ContentSession 关联（不产生广告标签，内容身份不确定时 contentId 为空）。
    - `metrics-YYYY-MM-DD.jsonl`：按分钟聚合的 V4 指标：事件合并、调度任务、资格拒绝原因、自动/手动快照保存数、失败原因、检查耗时 P50/P95/P99、写入与资源占位（平台不可得时为 null）。
    - `miss-YYYY-MM-DD.jsonl`：读不到节点时的诊断。

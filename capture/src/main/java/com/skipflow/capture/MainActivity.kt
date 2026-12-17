@@ -332,7 +332,7 @@ private fun CaptureApp() {
                     Column(Modifier.weight(1f)) {
                         Text("手动补标时间窗", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "点「广告」后，前后这么多分钟内同 Scene、同可见文本的自动保存快照回填为广告；0 = 关闭",
+                            "点「广告」或「非广告」后，前后这么多分钟内同 Scene、同可见文本的自动快照回填同结论；0 = 关闭",
                             fontSize = 12.sp,
                             color = Color(0xFF6A6A70),
                         )
@@ -358,6 +358,7 @@ private fun CaptureApp() {
                 StatRow("规则识别广告", "${summary.ruleAd} 条")
                 StatRow("手动补标广告", "${summary.manualAd} 条")
                 StatRow("时间线回填广告", "${summary.timelineAd} 条")
+                StatRow("时间线回填非广告", "${summary.timelineNotAd} 条")
                 StatRow("广告快照合计", "${summary.adSnapshots} 条")
                 StatRow("手动非广告 / 不确定", "${summary.manualNotAd} / ${summary.manualUncertain} 条")
                 StatRow("已标注快照", "${summary.labelledSnapshots} 条")
@@ -459,7 +460,7 @@ private fun CaptureApp() {
                 Spacer(Modifier.height(8.dp))
                 Step("1", "开启上面的「标注悬浮条」")
                 Step("2", "打开目标应用，正常刷")
-                Step("3", "规则漏判点「广告」，误判点「非广告」；点广告后，前后时间窗内同文本自动快照会回填")
+                Step("3", "规则漏判点「广告」，误判点「非广告」；前后时间窗内同文本自动快照会继承同结论")
                 Step("4", "边框转一圈 = 正在抓；震两下 = 已标记；震一下长的 = 没抓到")
                 Step("5", "拖动可以挪位置，长按收起悬浮条")
                 Step("6", "标错了点下面的「撤销上一条」，会追加修订记录")
