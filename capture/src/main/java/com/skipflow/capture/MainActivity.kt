@@ -160,7 +160,7 @@ private fun CaptureApp() {
             Text("无障碍采集", fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "规则自动识别广告并标记；悬浮窗「广告」按钮用于补标规则漏判的广告。",
+                "规则自动识别广告并标记；悬浮窗「广告 / 非广告」按钮用于补标规则漏判或误判。",
                 fontSize = 13.sp,
                 color = Color(0xFF6A6A70),
             )
@@ -250,7 +250,7 @@ private fun CaptureApp() {
                     Column(Modifier.weight(1f)) {
                         Text("标注悬浮条", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "打开后屏幕上有个小条，点「广告」补标当前广告",
+                            "打开后屏幕上有个小条，点「广告」或「非广告」补标当前页",
                             fontSize = 12.sp,
                             color = Color(0xFF6A6A70),
                         )
@@ -314,7 +314,7 @@ private fun CaptureApp() {
                     Column(Modifier.weight(1f)) {
                         Text("规则自动标记广告", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "自动采集有变化时，用同一套规则判断；命中广告规则就写入 source=rule 的 ad 标签",
+                            "自动采集接入同一套共享规则；命中广告规则时写入 source=rule 的 ad 标签",
                             fontSize = 12.sp,
                             color = Color(0xFF6A6A70),
                         )
@@ -332,7 +332,7 @@ private fun CaptureApp() {
                     Column(Modifier.weight(1f)) {
                         Text("手动补标时间窗", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "点「广告」后，前后这么多分钟内同 Scene、同可见文本的自动快照回填为广告；0 = 关闭",
+                            "点「广告」后，前后这么多分钟内同 Scene、同可见文本的自动保存快照回填为广告；0 = 关闭",
                             fontSize = 12.sp,
                             color = Color(0xFF6A6A70),
                         )
@@ -459,7 +459,7 @@ private fun CaptureApp() {
                 Spacer(Modifier.height(8.dp))
                 Step("1", "开启上面的「标注悬浮条」")
                 Step("2", "打开目标应用，正常刷")
-                Step("3", "看到广告点悬浮条上的「广告」；规则漏判时用它补标，前后时间窗内同文本自动快照会回填")
+                Step("3", "规则漏判点「广告」，误判点「非广告」；点广告后，前后时间窗内同文本自动快照会回填")
                 Step("4", "边框转一圈 = 正在抓；震两下 = 已标记；震一下长的 = 没抓到")
                 Step("5", "拖动可以挪位置，长按收起悬浮条")
                 Step("6", "标错了点下面的「撤销上一条」，会追加修订记录")

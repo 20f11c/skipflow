@@ -61,6 +61,7 @@ object MarkerOverlay {
     private var meta: TextView? = null
     private var statsView: TextView? = null
     private var adButton: TextView? = null
+    private var notAdButton: TextView? = null
     private var statsRefresh: Runnable? = null
     private var ring: BorderRing? = null
     private var spinner: Spinner? = null
@@ -89,14 +90,14 @@ object MarkerOverlay {
         val spin = Spinner(ctx).apply { visibility = View.GONE }
 
         val lab = TextView(ctx).apply {
-            text = "广告标记"
+            text = "页面标记"
             setTextColor(Color.WHITE)
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
         }
         val metaView = TextView(ctx).apply {
-            text = "点广告 → 标记"
+            text = "点按钮 → 标记"
             setTextColor(Color.parseColor("#8AFFFFFF"))
             textSize = 9.5f
             maxLines = 1
@@ -125,6 +126,9 @@ object MarkerOverlay {
         val adView = actionButton("广告").apply {
             setOnClickListener { mark(Labels.AD) }
         }
+        val notAdView = actionButton("非广告").apply {
+            setOnClickListener { mark(Labels.NOT_AD) }
+        }
 
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -140,6 +144,10 @@ object MarkerOverlay {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(adView)
+            addView(notAdView, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dpI(6) })
         }
         val content = LinearLayout(ctx).apply {
             // 两行布局：宽度受控，避免在窄屏上超出看门狗阈值而被自动关闭。
@@ -253,8 +261,8 @@ object MarkerOverlay {
                         prefs.edit().putInt(KEY_X, layout.x).putInt(KEY_Y, layout.y).apply()
                     }
                     if (isTap) {
-                        // 只有「广告」一个标记按钮；规则没识别到广告时由用户补标。
-                        meta?.text = "点「广告」补标"
+                        // 规则漏判或误判时，由用户手动补标「广告」或「非广告」。
+                        meta?.text = "点按钮标记当前页"
                     }
                     true
                 }
@@ -268,6 +276,7 @@ object MarkerOverlay {
         meta = metaView
         statsView = statsTextView
         adButton = adView
+        notAdButton = notAdView
         ring = ringView
         spinner = spin
         lp = layout
@@ -294,6 +303,7 @@ object MarkerOverlay {
             meta = null
             statsView = null
             adButton = null
+            notAdButton = null
             ring = null
             spinner = null
             false
@@ -314,6 +324,7 @@ object MarkerOverlay {
         meta = null
         statsView = null
         adButton = null
+        notAdButton = null
         ring = null
         spinner = null
         statsRefresh?.let { v.removeCallbacks(it) }
@@ -360,9 +371,9 @@ object MarkerOverlay {
 
     private fun idle() {
         busy = false
-        label?.text = "广告标记"
+        label?.text = "页面标记"
         label?.setTextColor(Color.WHITE)
-        meta?.text = if (lastNodes > 0) "上次 $lastNodes 节点 · 拖我" else "点广告 → 标记 · 长按收起"
+        meta?.text = if (lastNodes > 0) "上次 $lastNodes 节点 · 拖我" else "点按钮标记 · 长按收起"
         meta?.setTextColor(Color.parseColor("#8AFFFFFF"))
         setActionEnabled(true)
         spinner?.stop()
@@ -371,7 +382,7 @@ object MarkerOverlay {
         tintPill(null)
     }
 
-    /** 点击广告按钮：即时采集当前 Snapshot，再写 Snapshot 页面标签。 */
+    /** 点击「广告」或「非广告」按钮：即时采集当前 Snapshot，再写页面标签。 */
     private fun mark(labelValue: String = Labels.AD) {
         val v = root ?: return
         appCtx ?: return
@@ -465,7 +476,7 @@ object MarkerOverlay {
     }
 
     private fun setActionEnabled(enabled: Boolean) {
-        listOf(adButton).forEach { b ->
+        listOf(adButton, notAdButton).forEach { b ->
             b?.isEnabled = enabled
             b?.alpha = if (enabled) 1f else 0.45f
         }
