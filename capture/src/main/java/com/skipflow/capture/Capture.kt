@@ -23,7 +23,7 @@ object Capture {
     /** 对象结构仍为 V3 兼容格式；V4 运行时能力通过 collectorProtocolVersion 标识。 */
     const val SCHEMA_VERSION = 3
     const val COLLECTOR_PROTOCOL_VERSION = 4
-    const val COLLECTOR_VERSION = "1.3.1"
+    const val COLLECTOR_VERSION = "1.3.2"
     const val SNAPSHOT_POLICY_VERSION = SnapshotPolicy.VERSION
     private const val MAX_NODES = 1600
     private const val DAILY_LIMIT_BYTES = 80L * 1024 * 1024
@@ -67,7 +67,6 @@ object Capture {
         "progress", "time", "duration", "seek", "count", "like", "comment",
         "share", "follow", "play_time", "elapsed",
     )
-
     /**
      * V3 使用新文件名，避免把 V3 记录写进旧 V2 的 nodes-/scenes-/labels- 文件、
      * 造成两种 schema 语义在同一文件里静默混合。旧数据保留原样，由显式迁移器处理。
@@ -124,8 +123,21 @@ object Capture {
         }
     }
 
+    /**
+     * 音源/原声归属是当前 BGM 的展示元数据，不是页面状态或广告判据。
+     * 这类节点变化不应触发新快照；原始节点仍完整写入 Snapshot 供离线分析。
+     * 匹配完整读屏文案「音乐，…，按钮」，避免误伤正文恰好以「音乐」开头的节点。
+     */
+    private fun isTransientAudioNode(node: JSONObject): Boolean {
+        val cd = node.optString("cd").trim()
+        val text = node.optString("t").trim()
+        fun audioLabel(value: String): Boolean =
+            (value.startsWith("音乐，") || value.startsWith("音乐,")) && value.endsWith("按钮")
+        return audioLabel(cd) || audioLabel(text)
+    }
+
     private fun stableTextOf(node: JSONObject): String {
-        if (isVolatileNode(node)) return ""
+        if (isVolatileNode(node) || isTransientAudioNode(node)) return ""
         val raw = buildString {
             append(node.optString("t"))
             val cd = node.optString("cd")
@@ -151,7 +163,7 @@ object Capture {
     }
 
     /**
-     * V4 分层规范化视图（Signature v2）。
+     * V4 分层规范化视图（Signature v3：排除音源展示节点）。
      * 只用于比较与哈希；原始节点 JSON 及文本不做改写。
      */
     fun buildChangeView(nodes: JSONArray): ChangeView {
@@ -162,6 +174,12 @@ object Capture {
         val texts = LinkedHashSet<String>()
         for (i in 0 until nodes.length()) {
             val node = nodes.optJSONObject(i) ?: continue
+            // 音源节点完全不进入比较视图：出现/消失/换歌都不改变任何一层签名；
+            // 原始节点仍写在 Snapshot.nodes 里，离线分析不受影响。
+            if (isTransientAudioNode(node)) {
+                continue
+            }
+            val index = node.optInt("i")
             val bounds = node.optJSONArray("b")
             val boundsKey = if (bounds != null && bounds.length() == 4) {
                 (0..3).joinToString(",") { (bounds.optInt(it) / SIGNATURE_GRID).toString() }
@@ -169,7 +187,7 @@ object Capture {
             // 结构层：真实父子关系、节点类型、布局格与边界索引；不编造跨窗口连接。
             structuralRows.add(
                 listOf(
-                    "i=${node.optInt("i")}",
+                    "i=$index",
                     "p=${node.optInt("p")}",
                     "d=${node.optInt("d")}",
                     "cls=${node.optString("cls")}",
@@ -222,9 +240,9 @@ object Capture {
             dynamicRows = dynamicRows,
             rawRows = rawRows,
             stableTexts = texts,
-            structuralSignature = sha256("structure-v2\n" + structuralRows.joinToString("\n")),
-            semanticSignature = sha256("semantic-v2\n" + semanticRows.joinToString("\n")),
-            dynamicSignature = sha256("dynamic-v2\n" + dynamicRows.joinToString("\n")),
+            structuralSignature = sha256("structure-v3\n" + structuralRows.joinToString("\n")),
+            semanticSignature = sha256("semantic-v3\n" + semanticRows.joinToString("\n")),
+            dynamicSignature = sha256("dynamic-v3\n" + dynamicRows.joinToString("\n")),
             signatureVersion = ChangeDetector.SIGNATURE_VERSION,
         )
     }
