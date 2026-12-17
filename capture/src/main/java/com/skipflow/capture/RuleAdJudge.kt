@@ -18,7 +18,7 @@ import java.util.Collections
  * 解析、判据求值、护栏语义都来自 core/rules —— 与主应用同一套规则包和同一份
  * RuleEvaluator，不复制关键词或正则。区别只在于：
  * - 不执行动作、不限流、不做 confirm/cooldown 状态；
- * - 规则包来自共享的 app/src/main/assets/rules/*.json（与主应用同一份）；
+ * - 规则包来自共享的 app/src/main/assets/rules/<pkg>.json（与主应用同一份）；
  * - 节点来自已保存的 Snapshot JSON，只使用可见节点（与主应用读取的节点集合一致）。
  */
 object RuleAdJudge {
