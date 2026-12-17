@@ -32,8 +32,28 @@ jobs:
         with:
           gradle-version: '9.9.4'
 
+      - name: Decode capture keystore
+        run: |
+          if [ -z "$CAPTURE_KEYSTORE_B64" ]; then
+            echo "缺少 CAPTURE_KEYSTORE_BASE64，采集器将退回默认 debug 签名（每次构建签名都会变）"
+            exit 1
+          fi
+          echo "$CAPTURE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/capture.jks"
+          echo "CAPTURE_KEYSTORE_PATH=$RUNNER_TEMP/capture.jks" >> "$GITHUB_ENV"
+          echo "CAPTURE_KEYSTORE_PASSWORD=$CAPTURE_KEYSTORE_PW" >> "$GITHUB_ENV"
+          echo "CAPTURE_KEY_ALIAS=$CAPTURE_KEY_ALIAS" >> "$GITHUB_ENV"
+        env:
+          CAPTURE_KEYSTORE_B64: ${{ secrets.CAPTURE_KEYSTORE_BASE64 }}
+          CAPTURE_KEYSTORE_PW: ${{ secrets.CAPTURE_KEYSTORE_PASSWORD }}
+          CAPTURE_KEY_ALIAS: ${{ secrets.CAPTURE_KEY_ALIAS }}
+
       - name: Compile collector debug APK
         run: gradle :capture:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify capture signing certificate
+        run: |
+          BT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs capture/build/outputs/apk/debug/*.apk | head -12
 
       - uses: actions/upload-artifact@v4
         with:

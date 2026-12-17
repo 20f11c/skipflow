@@ -12,6 +12,7 @@ local.properties
 
 # 正式版签名：绝不进版本库
 keystore.properties
+capture-keystore.properties
 keystore/
 *.jks
 *.keystore

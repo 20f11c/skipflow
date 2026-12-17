@@ -138,8 +138,8 @@ data class ChangeResult(
  * V4 ChangeDetector：输出变化证据，不输出、不推断广告标签。
  */
 object ChangeDetector {
-    const val VERSION = "change-detector-v1"
-    const val SIGNATURE_VERSION = "signature-v2-layered"
+    const val VERSION = "change-detector-v2"
+    const val SIGNATURE_VERSION = "signature-v3-layered"
 
     const val STRUCTURAL = "STRUCTURAL"
     const val SEMANTIC = "SEMANTIC"
@@ -241,7 +241,7 @@ object ChangeDetector {
  * V4 SnapshotPolicy：检查与保存分离。只给保存决策和原因，不改写原始节点。
  */
 object SnapshotPolicy {
-    const val VERSION = "snapshot-policy-v1"
+    const val VERSION = "snapshot-policy-v2"
     const val MAX_AUTO_SAVES_PER_MINUTE = 120
 
     enum class Action { SAVE, SUPPRESS }
@@ -280,8 +280,14 @@ object SnapshotPolicy {
             // 和上一次采集相比没有变化：不写快照，也不再用心跳补写。
             return Decision(Action.SUPPRESS, null, "no_change")
         }
-        // 有变化就保存（结构 / 语义 / 动态都算变化）；
-        // 定时心跳不再单独触发写入。
+        // 只有动态字段变化（播放进度、计数、音源/原声归属等）不单独保存；
+        // 这类噪声对广告样本无意义，结构或语义变化仍正常保存。
+        if (!input.change.flags.contains(ChangeDetector.STRUCTURAL) &&
+            !input.change.flags.contains(ChangeDetector.SEMANTIC)
+        ) {
+            return Decision(Action.SUPPRESS, null, "dynamic_only")
+        }
+        // 有结构或语义变化就保存；定时心跳不再单独触发写入。
         val reason = when {
             input.change.flags.contains(ChangeDetector.STRUCTURAL) -> "structural_change"
             input.change.flags.contains(ChangeDetector.SEMANTIC) -> "semantic_change"
