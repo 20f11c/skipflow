@@ -501,7 +501,6 @@ fun RootApp(
                     DevLog.clear()
                     toast(ctx, ctx.getString(R.string.toast_logs_cleared))
                 },
-                onBack = { pop() },
                 bottomInset = bottomInset,
             )
 
