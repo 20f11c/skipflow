@@ -8,7 +8,7 @@
   "rules": [
     {
       "id": "end-card-continue",
-      "note": "片尾出现「上滑继续观看」类文案 → 上滑进入下一集",
+      "note": "片尾自动续播",
       "type": "pageText",
       "anchor": {
         "any": [
@@ -30,7 +30,7 @@
     },
     {
       "id": "interstitial-countdown",
-      "note": "插屏广告倒计时（如「8秒后可继续上滑观看短剧」）→ 等它数完，不动作",
+      "note": "插屏倒计时，等待不操作",
       "type": "pageText",
       "anchor": {
         "regex": [
@@ -43,7 +43,7 @@
     },
     {
       "id": "live-ad-render-view",
-      "note": "直播带货广告的渲染视图 → 上滑划过",
+      "note": "直播带货广告播放器",
       "type": "viewId",
       "anchor": {
         "any": [
@@ -57,7 +57,7 @@
     },
     {
       "id": "ad-container",
-      "note": "已确认的广告容器 ID → 上滑划过",
+      "note": "广告容器",
       "type": "viewId",
       "anchor": {
         "any": [
@@ -72,7 +72,7 @@
     },
     {
       "id": "playable-ad-texture",
-      "note": "试玩广告：渲染视图 + 页面上几乎没有可读文案（正剧播放器至少有选集/倍速）",
+      "note": "试玩广告（TextureView）",
       "type": "className",
       "anchor": {
         "any": [
@@ -87,7 +87,7 @@
     },
     {
       "id": "skip-button",
-      "note": "跳过 / 关闭 / 知道了 —— 只点小面积按钮，不点整页创意",
+      "note": "跳过/关闭小按钮",
       "type": "clickText",
       "anchor": {
         "any": [
@@ -106,7 +106,7 @@
     },
     {
       "id": "ad-badge",
-      "note": "右上角「广告」角标 —— 仅作识别，不产生动作",
+      "note": "广告角标，仅识别",
       "type": "adBadge",
       "anchor": {
         "any": [
@@ -120,7 +120,7 @@
     },
     {
       "id": "ad-coupon-overlay",
-      "note": "播放页浮现的消费券广告浮层（如「送你 6 张消费券，共 1280 元」）→ 上滑划过。2026-12-16 采集器标记样本 smxqezzv5-6 确认：该浮层只暴露「张消费券」等 cd。用 contains 而非正则：号码/金额可变，且正则量词数会超过 SafeRegex 上限（≤4）。",
+      "note": "消费券广告浮层",
       "type": "pageText",
       "anchor": {
         "contains": [
@@ -136,7 +136,7 @@
     },
     {
       "id": "sparse-fallback",
-      "note": "兜底：节点稀疏 + 无有效文案 + 无播放控件 → 判为广告页，需 800ms 持续成立",
+      "note": "节点稀疏兜底",
       "type": "sparse",
       "anchor": {
         "maxNodes": 50,
@@ -153,13 +153,13 @@
     {
       "id": "autoplay",
       "label": "自动续播",
-      "description": "片尾出现「上滑继续观看」类提示时自动上滑下一集。关闭后只处理广告，不再自动续播。",
+      "description": "自动续播",
       "defaultOn": true
     },
     {
       "id": "adskip",
       "label": "广告跳过",
-      "description": "开屏、插屏、信息流、试玩、直播带货广告的识别与跳过。关闭后只保留续播。",
+      "description": "广告跳过",
       "defaultOn": true
     }
   ]
