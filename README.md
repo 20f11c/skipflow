@@ -7,13 +7,13 @@
 规则驱动的 Android 无障碍自动化工具 —— 本机判定、不上传界面内容。
 内置红果与抖音规则，装好就能用；引擎本身不绑定任何应用。
 
-[![下载 APK](https://img.shields.io/badge/APK-1.0.22-007AFF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/20f11c/skipflow/releases/latest)
+[![下载 APK](https://img.shields.io/badge/APK-1.1.2-007AFF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/20f11c/skipflow/releases/latest)
 [![官网](https://img.shields.io/badge/Website-20f11c.github.io%2Fskipflow-5856D6?style=for-the-badge&logo=github&logoColor=white)](https://20f11c.github.io/skipflow/)
 
 [![CI](https://github.com/20f11c/skipflow/actions/workflows/android.yml/badge.svg)](https://github.com/20f11c/skipflow/actions/workflows/android.yml)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Compose](https://img.shields.io/badge/Compose-BOM_2025.06-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Compose](https://img.shields.io/badge/Compose-BOM_2026.06-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
 </div>
@@ -46,8 +46,8 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 | 应用 | 包名 | 规则包 | 版本 | 覆盖场景 |
 |---|---|---|---|---|
-| 红果免费短剧 | `com.phoenix.read` | [rules/com.phoenix.read.json](rules/com.phoenix.read.json) | `2026.12.11.2` | 片尾自动上滑下一集；开屏 / 插屏 / 信息流广告、直播带货卡划过 |
-| 抖音 | `com.ss.android.ugc.aweme` | [rules/com.ss.android.ugc.aweme.json](rules/com.ss.android.ugc.aweme.json) | `2026.12.11.3` | 信息流广告、带货视频、直播推荐卡上滑划过（两个开关默认打开：「划走直播推荐」「划走带货视频」） |
+| 红果免费短剧 | `com.phoenix.read` | [rules/com.phoenix.read.json](rules/com.phoenix.read.json) | `2026.12.17.3` | 片尾自动上滑下一集；开屏 / 插屏 / 信息流广告、消费券浮层、直播带货卡划过 |
+| 抖音 | `com.ss.android.ugc.aweme` | [rules/com.ss.android.ugc.aweme.json](rules/com.ss.android.ugc.aweme.json) | `2026.12.13.8` | 信息流广告、带货视频、直播推荐卡上滑划过（两个开关默认打开：「划走直播推荐」「划走带货视频」） |
 
 - 抖音的两个开关可在「订阅 → 详情」里单独关闭；自己点进直播间看的时候怕被划走，关掉「划走直播推荐」即可。
 - 表里没有的应用就没有官方规则：引擎不认应用名，只认「节点树 + 规则包」，自己写一份对应的 JSON 就能接（包名由规则包里的 `package` 决定）。
@@ -102,7 +102,7 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 1. 打开采集器，开启无障碍服务，打开「标记悬浮条」（需要「显示在其他应用上层」授权）。
 2. 打开目标应用正常刷，看到广告就点悬浮条上的「标记广告」。
-3. 采集器立刻抓当前前台窗口的整棵节点树（含被标记为「对无障碍不重要」的浮层），连标注一起写到 `Download/DSH-Go/capture/`：
+3. 采集器立刻抓当前前台窗口的整棵节点树（含被标记为「对无障碍不重要」的浮层），连标注一起写到 `Download/DSH-Go/capture/`。采集器当前只负责人工标记广告和保存节点树，不参与主应用的规则自动识别：
    - `nodes-YYYY-MM-DD.jsonl`：一行一个快照，扁平节点带层级 `d`、类名、viewId、文本、描述、屏幕坐标、可点击/可滚动标记。
    - `labels-YYYY-MM-DD.jsonl`：一行一条标注，用快照 id 关联。
    - `miss-YYYY-MM-DD.jsonl`：读不到节点时的诊断（窗口类型、是否活动、根节点子节点数），用来区分「页面真没文案」和「窗口没暴露内容」。
@@ -169,7 +169,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 > JDK 25 会让 Kotlin 2.2.0 在 `JavaVersion.parse` 崩溃（`What went wrong: 25.0.3`）。
-> CI 用 JDK 17 + Gradle 8.14.3：推 `main` 构建正式版并发布 `v版本名+versionCode` release；推 `dev` 构建调试包并覆盖滚动 `debug` release（附带采集器 APK）。
+> CI 用 JDK 17 + Gradle 8.14.3：推 `main` 构建主应用正式版并发布 `v版本名+versionCode` release；推 `dev` 构建主应用调试包并覆盖滚动 `debug` release。采集器通过独立 workflow 手动编译，不在主应用构建里顺带编译。
 
 ## 开发与调试
 
