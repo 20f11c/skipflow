@@ -321,3 +321,20 @@ code {
   .foot-links { margin-left: 0; flex-wrap: wrap; gap: 14px; }
   .end-cta .btn { width: auto; }
 }
+
+/* ── 真实界面截图 ── */
+.phone--shot { padding: 8px; background: var(--ink); }
+.phone--shot img { display: block; width: 100%; height: auto; border-radius: 32px; }
+.shot-frame { background: var(--ink); border-radius: 26px; padding: 7px; box-shadow: 0 18px 42px -30px rgba(0,0,0,.5); }
+.shot-frame img { display: block; width: 100%; height: auto; border-radius: 20px; }
+.screens-gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; align-items: start; }
+.screen-card { margin: 0; display: flex; flex-direction: column; align-items: center; }
+.screen-card:nth-child(1) .shot-frame, .screen-card:nth-child(3) .shot-frame { margin-top: 18px; }
+.screen-card figcaption { margin-top: 12px; font-size: 13px; color: var(--sec); }
+@media (max-width: 860px) {
+  .screens-gallery { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 600px) {
+  .screens-gallery { grid-template-columns: 1fr; }
+  .screen-card:nth-child(1) .shot-frame, .screen-card:nth-child(3) .shot-frame { margin-top: 0; }
+}
