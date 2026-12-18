@@ -72,7 +72,6 @@ fun LogScreen(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onClear: () -> Unit,
-    onBack: () -> Unit,
     bottomInset: Dp,
 ) {
     val p = LocalPalette.current
@@ -98,11 +97,9 @@ fun LogScreen(
         }
     }
 
-    // 日志是二级页面：从首页「最近活动 → 查看全部」进入，所以需要返回按钮。
-    // 普通用户不会主动看日志，单独占一级 tab 会挤压日常入口。
+    // 底栏在所有页面都显示，可以直接切回首页/订阅/设置，不需要额外的返回按钮。
     Screen(
         title = "运行日志",
-        onBack = onBack,
         scroll = false,
         bottomInset = bottomInset,
     ) {

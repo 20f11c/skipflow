@@ -687,7 +687,6 @@ private fun RootApp(
                     DevLog.clear()
                     toast(ctx, "运行日志已清空")
                 },
-                onBack = { pop() },
                 bottomInset = bottomInset,
             )
 
