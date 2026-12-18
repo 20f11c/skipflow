@@ -138,8 +138,8 @@ data class ChangeResult(
  * V4 ChangeDetector：输出变化证据，不输出、不推断广告标签。
  */
 object ChangeDetector {
-    const val VERSION = "change-detector-v2"
-    const val SIGNATURE_VERSION = "signature-v3-layered"
+    const val VERSION = "change-detector-v3"
+    const val SIGNATURE_VERSION = "signature-v4-layered"
 
     const val STRUCTURAL = "STRUCTURAL"
     const val SEMANTIC = "SEMANTIC"
@@ -241,7 +241,7 @@ object ChangeDetector {
  * V4 SnapshotPolicy：检查与保存分离。只给保存决策和原因，不改写原始节点。
  */
 object SnapshotPolicy {
-    const val VERSION = "snapshot-policy-v2"
+    const val VERSION = "snapshot-policy-v3"
     const val MAX_AUTO_SAVES_PER_MINUTE = 120
 
     enum class Action { SAVE, SUPPRESS }

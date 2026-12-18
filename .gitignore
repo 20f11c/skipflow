@@ -43,3 +43,6 @@ keystore/
 /core/rules/build
 
 /capture/build
+
+__pycache__/
+*.pyc

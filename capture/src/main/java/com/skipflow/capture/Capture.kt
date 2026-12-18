@@ -23,11 +23,10 @@ object Capture {
     /** 对象结构仍为 V3 兼容格式；V4 运行时能力通过 collectorProtocolVersion 标识。 */
     const val SCHEMA_VERSION = 3
     const val COLLECTOR_PROTOCOL_VERSION = 4
-    const val COLLECTOR_VERSION = "1.3.2"
+    const val COLLECTOR_VERSION = "1.3.4"
     const val SNAPSHOT_POLICY_VERSION = SnapshotPolicy.VERSION
     private const val MAX_NODES = 1600
     private const val DAILY_LIMIT_BYTES = 80L * 1024 * 1024
-    private const val SIGNATURE_GRID = 16
     /** 手动即时采集读取预算：需留出 Snapshot+Label 写盘时间，且不能超过悬浮窗反馈期限。 */
     const val MANUAL_READ_BUDGET_MS = 12_000L
 
@@ -163,7 +162,7 @@ object Capture {
     }
 
     /**
-     * V4 分层规范化视图（Signature v3：排除音源展示节点）。
+     * V4 分层规范化视图（Signature v4：只看可见节点，排除音源展示节点和坐标抖动）。
      * 只用于比较与哈希；原始节点 JSON 及文本不做改写。
      */
     fun buildChangeView(nodes: JSONArray): ChangeView {
@@ -179,19 +178,20 @@ object Capture {
             if (isTransientAudioNode(node)) {
                 continue
             }
+            // 预加载/离屏节点（v=false）属于信息流缓存，不是用户看到的页面状态。
+            // 它们大量存在，且会随预加载和控件复用以不同顺序出现；计入变化会
+            // 让同屏内容不断保存。原始节点仍保留在 Snapshot.nodes 里。
+            if (!node.optBoolean("v", false)) continue
             val index = node.optInt("i")
-            val bounds = node.optJSONArray("b")
-            val boundsKey = if (bounds != null && bounds.length() == 4) {
-                (0..3).joinToString(",") { (bounds.optInt(it) / SIGNATURE_GRID).toString() }
-            } else ""
-            // 结构层：真实父子关系、节点类型、布局格与边界索引；不编造跨窗口连接。
+            // 结构层：真实父子关系、节点类型与可操作状态；不编造跨窗口连接。
+            // 坐标（bounds）不参与签名：动画、进度条与控件重用会让整棵子树
+            // 抖动几像素，但用户看到的内容没有变化。位置变化不影响广告判断。
             structuralRows.add(
                 listOf(
                     "i=$index",
                     "p=${node.optInt("p")}",
                     "d=${node.optInt("d")}",
                     "cls=${node.optString("cls")}",
-                    "b=$boundsKey",
                     "c=${node.optBoolean("c", false)}",
                     "s=${node.optBoolean("s", false)}",
                 ).joinToString("|")
@@ -240,9 +240,9 @@ object Capture {
             dynamicRows = dynamicRows,
             rawRows = rawRows,
             stableTexts = texts,
-            structuralSignature = sha256("structure-v3\n" + structuralRows.joinToString("\n")),
-            semanticSignature = sha256("semantic-v3\n" + semanticRows.joinToString("\n")),
-            dynamicSignature = sha256("dynamic-v3\n" + dynamicRows.joinToString("\n")),
+            structuralSignature = sha256("structure-v4\n" + structuralRows.joinToString("\n")),
+            semanticSignature = sha256("semantic-v4\n" + semanticRows.joinToString("\n")),
+            dynamicSignature = sha256("dynamic-v4\n" + dynamicRows.joinToString("\n")),
             signatureVersion = ChangeDetector.SIGNATURE_VERSION,
         )
     }

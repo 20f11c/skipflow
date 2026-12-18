@@ -101,15 +101,15 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 写规则的前提是知道「广告那一屏无障碍到底读到什么」。`capture/` 是一个独立 App（包名 `com.skipflow.capture`），只做采集，不参与 SkipFlow 的自动化：
 
 1. 打开采集器，开启无障碍服务，选择要采集的应用（空白名单不采集任何内容），打开「标注悬浮条」（需要「显示在其他应用上层」授权）。
-2. 打开目标应用正常刷，需要标注时明确点悬浮条上的「广告 / 非广告 / 不确定」之一。
-3. 采集器按 V4 运行时协议自动监测界面变化：事件与定时检查进入单一可取消调度器，分层变化检测（结构 / 语义 / 动态 / 无变化）决定保存策略，**只有和上次采集相比检测到变化才写入（无变化不写，也不做周期心跳补写）**；规则判断复用主应用的共享规则核心和同一份规则包（`core/rules` + `app/src/main/assets/rules`），命中广告规则时保存 Snapshot 并追加 `source=rule` 的 `ad` Label，未命中只保存 Snapshot。悬浮窗只保留一个「广告」按钮，用于补标规则漏判；点一次后，同 Scene、同可见文本、前后时间窗（默认 5 分钟，可在采集器设置）内的自动快照会追加 `source=manual_timeline` 的 `ad` Label，不需要再点结束。数据写到 `Download/DSH-Go/capture/`：
+2. 打开目标应用正常刷，看到广告时点悬浮条上的「广告」为规则补标。
+3. 采集器按 V4 运行时协议自动监测界面变化：事件与定时检查进入单一可取消调度器，分层变化检测（结构 / 语义 / 动态 / 无变化）决定保存策略，只对可见节点比较，忽略节点坐标抖动、离屏预加载节点和音源展示文字；**只有可见内容变化才写入（无变化不写，也不做周期心跳补写）**；规则判断复用主应用的共享规则核心和同一份规则包（`core/rules` + `app/src/main/assets/rules`），命中广告规则时保存 Snapshot 并追加 `source=rule` 的 `ad` Label，未命中只保存 Snapshot。悬浮窗只保留一个「广告」按钮，用于补标规则漏判；点一次后，同 Scene、同可见文本、前后时间窗（默认 5 分钟，可在采集器设置）内的自动快照会追加 `source=manual_timeline` 的 `ad` Label，不需要再点结束。数据写到 `Download/DSH-Go/capture/`：
    - `snapshots-YYYY-MM-DD.jsonl`：一行一个 Snapshot（schemaVersion=3 兼容格式 + `collectorProtocolVersion=4` 可选元数据），含 sceneId、seq、windowId、roots、完整节点树，以及 `captureReason`、`changeFlags`、`baselineSnapshotId`、`signatureVersion`、`snapshotPolicyVersion`。
    - `scenes-v3-YYYY-MM-DD.jsonl`：每个 Scene 一条最终实体，运行中状态变化只覆盖该实体，不再追加重复状态行。
-   - `labels-v3-YYYY-MM-DD.jsonl`：追加式 Label V3，支持页面级（`ad` / `not_ad` / `uncertain`）、时间段 Segment、节点级和 Scene 备注；修订用 `supersedesLabelId` 保留历史。`source` 区分 `manual`（人工点广告）、`rule`（规则自动命中）和 `manual_timeline`（手动补标后的时间线回填）；规则标签来源与人工标签分开，便于训练时筛选。
+   - `labels-v3-YYYY-MM-DD.jsonl`：追加式 Label V3，支持页面级（`ad` / `not_ad` / `uncertain`）、时间段 Segment、节点级和 Scene 备注；修订用 `supersedesLabelId` 保留历史。`source` 区分 `manual`（人工点广告）、`rule`（规则自动命中）和 `manual_timeline`（手动补标后的时间线回填）；当前采集器只提供「广告」按钮，未命中规则不写 `not_ad`。
    - `content-sessions-YYYY-MM-DD.jsonl`：可选的派生 ContentSession 关联（不产生广告标签，内容身份不确定时 contentId 为空）。
    - `metrics-YYYY-MM-DD.jsonl`：按分钟聚合的 V4 指标：事件合并、调度任务、资格拒绝原因、自动/手动快照保存数、失败原因、检查耗时 P50/P95/P99、写入与资源占位（平台不可得时为 null）。
    - `miss-YYYY-MM-DD.jsonl`：读不到节点时的诊断。
-4. 旧版 `nodes-*` / `scenes-*` / `labels-*` V2 数据保留不混写；用 `ml/migrate_v2.py` 显式迁移，再用 `ml/dataset_builder.py` 校验、脱敏、去重和按 Scene/ContentSession 分组生成数据集（运行时协议见 [采集器 V4 规范](docs/collector-v4-spec.md)，标签语义见 [采集器 V3 规范](docs/collector-v3-spec.md)）。
+4. 旧版 `nodes-*` / `scenes-*` / `labels-*` V2 数据保留不混写（运行时协议见 [采集器 V4 规范](docs/collector-v4-spec.md)，标签语义见 [采集器 V3 规范](docs/collector-v3-spec.md)）。
 
 悬浮条只有一个「广告」按钮：点击后有边框跑圈动画（抓取中）、成功闪绿 + 两下快震、失败闪红 + 抖动 + 一下长震；可拖动、长按收起。悬浮条同时显示今日统计（规则 / 手动 / 时间线回填 / 广告合计），主界面提供同样的完整统计。写入失败会明确提示，不会显示虚假的标注成功。
 
