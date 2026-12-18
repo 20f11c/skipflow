@@ -1,7 +1,7 @@
 # SkipFlow AI 全流程技术规范：数据集、训练、评估、部署与推理
 
-> 状态：工程流程规范（首版）。本文定义从采集数据到 Android 本地推理的完整链路。具体模型结构和超参数必须通过实验确定；本文不代表相关代码已经实现。
-> 上游采集协议：[Collector V4](collector-v4-spec.md)。训练背景与历史决策：[AI 数据集与训练方案](ai-dataset-and-training.md)。
+> 状态：工程流程规范（重构版，2026-12-18）。本文定义从采集数据到 Android 本地推理的完整链路；采集器 V4 运行时、共享规则标注、人工广告/非广告覆盖和 Dataset Builder 已有实现，模型训练、评估、导出与 Android 推理仍是待实施/待验证方案。
+> 上游采集协议：[Collector V4](collector-v4-spec.md)。当前数据集、标签与训练状态：[AI 数据集与训练方案](ai-dataset-and-training.md)。
 
 ## 1. 目标与边界
 
@@ -105,21 +105,20 @@ data/
 
 ### 5.1 页面级二分类语义
 
-当前项目采用用户确认的规则：
+**当前实现与 Dataset Builder 采用以下保守规则（2026-12-18 核对）：**
 
-- Snapshot 存在有效的页面级 `ad` 标记：`pageTarget = 1`。
-- Snapshot 没有有效的页面级 `ad` 标记：`pageTarget = 0`（非广告）。
+- 有效的页面级 `ad` 标记：`pageTarget = 1`，`pageMask = 1`。
+- 有效的页面级 `not_ad` 标记：`pageTarget = 0`，`pageMask = 1`。
+- 未标注（unlabeled）、`uncertain` 或无法解决的冲突：`pageTarget = -1`，`pageMask = 0`，**不参与损失，也不当作负类**。
 
-即“没有标记为广告，就按非广告处理”。这是项目标签语义，不得继续沿用旧文档中“未标注一律 unknown、不参与负样本”的旧规则。
-
-采集器当前 UI/实现可能尚未同步该规则；在采集器修改完成前，Dataset Builder 仍须按本节规则生成页面目标。文档与代码实现状态必须分开记录。
+以前文档曾写“没有 ad 标记就按非广告处理”，这与当前 Dataset Builder 和采集器实际行为冲突；以本节为准。未来若要改变未标注语义，必须先修改标签协议、Dataset Builder、质量报告与训练代码并一起做实验验证，不能只在训练脚本里改。
 
 ### 5.2 标签优先级与修订
 
-- 只接受目标 Snapshot 有效、引用正确的页面级 ad 标签。
-- 重复 ad 标签应幂等处理，不重复增加样本权重。
+- 同一 Snapshot 的有效页面标签按来源优先级解析：`manual`（3） > `manual_timeline`（2） > `rule`/其他（1）；同来源按时间取最新。该规则与采集器 `Labels.sourcePriority` 和 Dataset Builder `_label_source_priority` 保持一致。
+- 人工标签优先：规则自动 `ad` 不得覆盖人工 `not_ad`；人工结论变化后，时间线回填同结论并用于纠正规则此前误标。
+- 重复标签应幂等处理，不重复增加样本权重；低优先级冲突标签由标注解析按规则隔离，不得静默改写人工标签。
 - 如果存在标签撤销、修订或冲突，必须按明确的 supersedes/修订协议解析；不能依赖 JSONL 行顺序猜测。
-- 对同一 Snapshot 出现互相冲突的有效标签，隔离该样本并报告，直到冲突解决。
 - Scene 级“曾出现广告”不得自动扩展为 Scene 内全部 Snapshot 的 ad 标签。
 - Label 与 Snapshot 的关联必须使用稳定 ID，不得用近似时间戳或 nodeIndex 关联。
 

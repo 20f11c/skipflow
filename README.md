@@ -113,6 +113,12 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 悬浮条有「广告」「非广告」两个按钮：点击后有边框跑圈动画（抓取中）、成功闪绿 + 两下快震、失败闪红 + 抖动 + 一下长震；可拖动、长按收起。悬浮条同时显示今日统计（规则 / 手动 / 时间线回填 / 广告合计），主界面提供同样的完整统计。写入失败会明确提示，不会显示虚假的标注成功。
 
+### 采集数据与训练资料
+
+- 当前公开采集样本（2026-12-18）：[skipflow-capture-2026-12-18.zip](https://github.com/20f11c/skipflow/releases/download/data-2026-12-18/skipflow-capture-2026-12-18.zip)，校验清单见 [skipflow-capture-2026-12-18.manifest.json](https://github.com/20f11c/skipflow/releases/download/data-2026-12-18/skipflow-capture-2026-12-18.manifest.json)。
+- 数据集与训练方案（按本轮实现重构）：[AI 数据集与训练方案](docs/ai-dataset-and-training.md)；端到端流程见 [AI 全流程规范](docs/ai-pipeline-spec.md)，模型与推理边界见 [AI 模型架构规范](docs/ai-model-architecture.md)。
+- 采集数据含完整界面节点文本与公开视频作者/商家文案；已做手机号/邮箱模式检查，上传或再分发前仍请按隐私要求复核。
+
 ## 安全护栏
 
 这些在引擎代码里，规则包改不动：
