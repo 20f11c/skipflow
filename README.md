@@ -109,7 +109,7 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
    - `content-sessions-YYYY-MM-DD.jsonl`：可选的派生 ContentSession 关联（不产生广告标签，内容身份不确定时 contentId 为空）。
    - `metrics-YYYY-MM-DD.jsonl`：按分钟聚合的 V4 指标：事件合并、调度任务、资格拒绝原因、自动/手动快照保存数、失败原因、检查耗时 P50/P95/P99、写入与资源占位（平台不可得时为 null）。
    - `miss-YYYY-MM-DD.jsonl`：读不到节点时的诊断。
-4. 旧版 `nodes-*` / `scenes-*` / `labels-*` V2 数据保留不混写（运行时协议见 [采集器 V4 规范](docs/collector-v4-spec.md)，标签语义见 [采集器 V3 规范](docs/collector-v3-spec.md)）。
+4. 旧版 `nodes-*` / `scenes-*` / `labels-*` V2 数据保留不混写。
 
 悬浮条只有一个「广告」按钮：点击后有边框跑圈动画（抓取中）、成功闪绿 + 两下快震、失败闪红 + 抖动 + 一下长震；可拖动、长按收起。悬浮条同时显示今日统计（规则 / 手动 / 时间线回填 / 广告合计），主界面提供同样的完整统计。写入失败会明确提示，不会显示虚假的标注成功。
 
