@@ -7,7 +7,7 @@
 规则驱动的 Android 无障碍自动化工具 —— 本机判定、不上传界面内容。
 内置红果与抖音规则，装好就能用；引擎本身不绑定任何应用。
 
-[![下载 APK](https://img.shields.io/badge/APK-1.1.2-007AFF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/20f11c/skipflow/releases/latest)
+[![下载 APK](https://img.shields.io/badge/APK-1.1.3-007AFF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/20f11c/skipflow/releases/latest)
 [![官网](https://img.shields.io/badge/Website-20f11c.github.io%2Fskipflow-5856D6?style=for-the-badge&logo=github&logoColor=white)](https://20f11c.github.io/skipflow/)
 
 [![CI](https://github.com/20f11c/skipflow/actions/workflows/android.yml/badge.svg)](https://github.com/20f11c/skipflow/actions/workflows/android.yml)
@@ -94,6 +94,7 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 订阅页每行只显示「名字 + 状态」（生效中 / 已停用 / 更新失败），版本、包名、签名收在详情页的「高级信息」里。规则包版本号用日期格式 `YYYY.MM.DD`，同一天多次更新追加 `.2`、`.3`。实测分析见 [抖音广告特征报告](docs/douyin-feature-report.md)。
 
+
 ## 安全护栏
 
 这些在引擎代码里，规则包改不动：
@@ -128,18 +129,21 @@ flowchart LR
 ## 项目结构
 
 ```text
+core/rules/              纯 Kotlin 规则核心（版本比较、规则包解析、节点求值，含 JVM 单测）
 app/                     Android 客户端（Kotlin + Compose）
-  accessibility/         无障碍服务、检测引擎、看门狗、内置规则（仅红果兜底）
-  rules/                 规则拉取/校验/缓存、匹配引擎、订阅持久化、开关、统计
-  ui/                    首页 / 订阅 / 设置 / 诊断 / 日志 / 赞赏
+  accessibility/         无障碍服务、检测编排、看门狗、广告上滑链/橙条探测/横屏分类、节点树读取
+  rules/                 规则拉取/缓存、匹配引擎适配、订阅持久化、开关、统计（解析与求值在 core/rules）
+  ui/                    RootApp 导航外壳 + AppRoutes/AppActions + 各页面分包
   ui/theme/              设计令牌（颜色、字阶、形状、间距）
   ui/kit/                通用组件（Screen/Card/ListRow/Switch/Sheet…）
+  ui/home/ subscribe/ settings/ components/   首页 / 订阅 / 设置诊断日志 / 通用业务组件
   updater/               应用内更新：检查 Release、带进度下载、拉起安装
 rules/                   官方规则包（红果、抖音）
 site/                    官网单页（GitHub Pages，纯静态、无构建）
 scripts/release_notes.py 从 CHANGELOG 提取发行说明
 CHANGELOG.md             正式版发行说明（CI 发布时读取）
 docs/rules-schema.md     规则包标准
+docs/architecture.md     当前模块划分、依赖方向与测试命令
 docs/douyin-feature-report.md  抖音广告特征实测（100 屏标注数据）
 docs/assets/             赞赏码等图片
 ```
@@ -152,8 +156,8 @@ gradle :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-> JDK 25 会让 Kotlin 2.2.0 在 `JavaVersion.parse` 崩溃（`What went wrong: 25.0.3`）。
-> CI 用 JDK 17 + Gradle 8.14.3：推 `main` 构建主应用正式版并发布 `v版本名+versionCode` release；推 `dev` 构建主应用调试包并覆盖滚动 `debug` release。
+> JDK 25 会让 Kotlin 2.5.0 在 `JavaVersion.parse` 崩溃（`What went wrong: 25.0.3`）。
+> CI 用 JDK 17 + Gradle 9.9.4：推 `main` 构建主应用正式版并发布 `v版本名+versionCode` release；推 `dev` 构建主应用调试包并覆盖滚动 `debug` release。
 
 ## 开发与调试
 

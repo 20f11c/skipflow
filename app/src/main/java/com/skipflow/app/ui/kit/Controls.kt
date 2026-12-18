@@ -1,7 +1,5 @@
 package com.skipflow.app.ui.kit
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -10,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,19 +31,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.skipflow.app.ui.theme.AppShape
 import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppType
 import com.skipflow.app.ui.theme.LocalPalette
-import androidx.compose.foundation.layout.Column
 
 /**
  * 开关。[checked] 只决定外观，语义与点击都在外层的 [SwitchRow] 上——
@@ -222,32 +215,6 @@ fun Pill(text: String, tone: Tone = Tone.Ink) {
     }
 }
 
-/** 标题栏右侧的图标按钮：48dp 热区，22dp 图形。 */
-@Composable
-fun IconAction(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-) {
-    val p = LocalPalette.current
-    Box(
-        modifier = modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (enabled) p.ink else p.inkMuted,
-            modifier = Modifier.size(22.dp),
-        )
-    }
-}
-
 /** 小尺寸文字按钮：用在卡片行尾（全部检查、重试这类局部动作）。热区仍有 36dp。 */
 @Composable
 fun CompactButton(
@@ -318,160 +285,5 @@ fun Field(
                 .fillMaxWidth()
                 .then(if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester)),
         )
-    }
-}
-
-/** 一小段留白，页面里用。 */
-@Composable
-fun Gap(height: Dp) {
-    Spacer(Modifier.height(height))
-}
-
-@Composable
-fun HGap(width: Dp) {
-    Spacer(Modifier.width(width))
-}
-
-
-/**
- * 渐变主按钮（设计稿的「暂停自动化」「添加第三方规则」）。
- *
- * 为什么单独一个组件而不是给 PrimaryButton 加参数：
- * 纯色按钮是常规操作，渐变按钮是**页面唯一的主行动**，两者语义不同。
- * 混在一起会让每个页面都想用渐变色，最终失去强调作用。
- */
-@Composable
-fun GradientButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    leading: (@Composable () -> Unit)? = null,
-) {
-    val p = LocalPalette.current
-    val feedback = rememberTapFeedback()
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clip(AppShape.button)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(p.brandGradientStart, p.brandGradientEnd),
-                ),
-            )
-            .clickable(role = Role.Button) {
-                feedback.strong()
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (leading != null) {
-                leading()
-                Spacer(Modifier.width(AppSpace.s))
-            }
-            Text(
-                text = text,
-                style = AppType.heading,
-                color = Color.White,
-            )
-        }
-    }
-}
-
-
-/**
- * 状态徽章（设计稿的绿色「运行中」胶囊）。
- *
- * 比单纯一个圆点信息量大：圆点只能表示「有无」，徽章能写清状态文字，
- * 方案 §6 要求「状态不能只靠颜色单独传达」，文字是必需的。
- */
-@Composable
-fun StatusBadge(
-    text: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.16f))
-            .padding(horizontal = AppSpace.s, vertical = 3.dp),
-    ) {
-        Text(
-            text = text,
-            style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
-            color = color,
-        )
-    }
-}
-
-/**
- * 带前置图标的列表行（设计稿设置页每行左侧有图标）。
- *
- * 与 ListRow 的区别：那个是纯文字行。带图标时视觉重量不同，
- * 需要额外的左内边距和图标尺寸约束，混在一起会让两种行的基线对不齐。
- */
-@Composable
-fun IconListRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    title: String,
-    subtitle: String? = null,
-    value: String? = null,
-    valueTone: Tone = Tone.Muted,
-    showChevron: Boolean = true,
-    onClick: (() -> Unit)? = null,
-) {
-    val p = LocalPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
-                else Modifier,
-            )
-            .heightIn(min = 56.dp)
-            .padding(horizontal = AppSpace.l, vertical = AppSpace.m),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(p.sunken),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = p.tintText,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-            Spacer(Modifier.width(AppSpace.m))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = AppType.row, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) {
-                Spacer(Modifier.height(AppSpace.xs))
-                Text(
-                    text = subtitle,
-                    style = AppType.caption,
-                    color = p.inkMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (value != null) {
-            Spacer(Modifier.width(AppSpace.m))
-            Text(text = value, style = AppType.body, color = valueTone.color(p), maxLines = 1)
-        }
-        if (showChevron) {
-            Spacer(Modifier.width(AppSpace.s))
-            Chevron(color = p.inkMuted)
-        }
     }
 }

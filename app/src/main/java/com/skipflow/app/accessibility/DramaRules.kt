@@ -3,6 +3,7 @@
 package com.skipflow.app.accessibility
 
 import android.graphics.Rect
+import com.skipflow.app.rules.RuleGuardrails
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
@@ -52,22 +53,11 @@ object DramaRules {
      * 首页有"继续观看"栏目名、详情页有"下一集"按钮，这些都不是片尾。
      * 真正的片尾是全屏播放器上的浮层，不会同时出现这些列表词汇。
      */
-    private val LISTING_KEYWORDS = listOf(
-        "搜索", "首页", "推荐", "我的", "历史", "追剧", "频道", "榜单",
-    )
 
-    /** 正剧播放控件（出现即视为用户在正常看剧，禁止任何广告动作） */
-    private val PLAYBACK_KEYWORDS = listOf(
-        "倍速", "选集", "暂停", "播放", "进度条",
-        "弹幕", "评论", "点赞", "收藏", "分享",
-    )
-    private val EPISODE_PATTERN = Regex("第.{1,3}集")
 
-    /** 上滑锁 */
-    private val SWIPE_LOCK_KEYWORDS = listOf("后可继续上滑", "秒后继续", "滑动解锁")
 
-    /** 倒计时 */
-    private val COUNTDOWN_PATTERN = Regex("""(\d+)\s*[sS秒]""")
+
+
 
     /** 跳过 / 关闭类按钮文案 */
     private val SKIP_KEYWORDS = listOf("跳过", "关闭", "知道了", "我知道了")
@@ -147,28 +137,14 @@ object DramaRules {
     fun hasEndCard(text: String): Boolean = END_CARD_KEYWORDS.any { text.contains(it) }
 
     /** 是否是首页/列表/详情之类的非播放页 */
-    fun isListingPage(text: String): Boolean = LISTING_KEYWORDS.any { text.contains(it) }
+    fun isListingPage(text: String): Boolean = RuleGuardrails.isListingPage(text)
 
     /** 正剧播放控件 */
-    fun hasPlaybackControls(text: String): Boolean {
-        if (PLAYBACK_KEYWORDS.any { text.contains(it) }) return true
-        if (EPISODE_PATTERN.containsMatchIn(text)) return true
-        return false
-    }
-
-    /** 倒计时 */
-    fun hasCountdown(text: String): Boolean = remainingCountdownSeconds(text) != null
+    fun hasPlaybackControls(text: String): Boolean = RuleGuardrails.hasPlaybackControls(text)
 
     /** 解析剩余倒计时秒数 */
     fun remainingCountdownSeconds(text: String): Int? =
-        COUNTDOWN_PATTERN.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
-
-    /** 上滑锁（"3秒后可继续上滑"之类） */
-    fun hasSwipeLock(text: String): Boolean = SWIPE_LOCK_KEYWORDS.any { text.contains(it) }
-
-    /** "即将进入广告"前置提示 */
-    fun hasUpcomingAd(text: String): Boolean =
-        text.contains("即将播放广告") || text.contains("秒后进入广告")
+        RuleGuardrails.remainingCountdownSeconds(text)
 
     /** 直播类广告的渲染视图 */
     fun hasAdRenderView(nodes: List<AccessibilityNodeInfo>): Boolean =
@@ -241,23 +217,6 @@ object DramaRules {
                 null
             }
             depth++
-        }
-        return null
-    }
-
-    /** 文案匹配到就尝试拿到可点击祖先 */
-    private fun findClickable(
-        nodes: List<AccessibilityNodeInfo>,
-        frameW: Int,
-        frameH: Int,
-        vararg keywords: String,
-    ): AccessibilityNodeInfo? {
-        for (node in nodes) {
-            val text = node.text?.toString().orEmpty()
-            val desc = node.contentDescription?.toString().orEmpty()
-            if (keywords.any { text.contains(it) || desc.contains(it) }) {
-                clickableAncestor(node, frameW, frameH)?.let { return it }
-            }
         }
         return null
     }

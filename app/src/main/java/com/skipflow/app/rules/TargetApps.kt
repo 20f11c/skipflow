@@ -1,7 +1,6 @@
 package com.skipflow.app.rules
 
 import android.content.Context
-import android.content.pm.PackageManager
 
 /**
  * 订阅 → 目标 App 的解析层。
@@ -77,9 +76,4 @@ object TargetApps {
         return sub.id.takeIf { it.contains('.') && !it.startsWith("http") }
     }
 
-    /** 目标 App 是否装着；没装时菜单里那行应当置灰或提示。 */
-    fun isUsable(ctx: Context, target: Target?): Boolean {
-        val pkg = target?.packageName ?: return false
-        return target.enabled && isInstalled(ctx, pkg)
-    }
 }

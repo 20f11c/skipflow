@@ -130,15 +130,10 @@ jobs:
           # 调试版和正式版是两条独立版本线，这里读 DEBUG_* 常量，不能读 defaultConfig。
           VER=$(grep -oP 'val DEBUG_VERSION_NAME = "\K[^"]+' app/build.gradle.kts | head -1)
           CODE=$(grep -oP 'val DEBUG_VERSION_CODE = \K\d+' app/build.gradle.kts | head -1)
-          # 采集器是独立 App，版本号也独立，单独给一组标记行让它自己的更新器读。
-          CAP_VER=$(grep -oP 'versionName = "\K[^"]+' capture/build.gradle.kts | head -1)
-          CAP_CODE=$(grep -oP 'versionCode = \K\d+' capture/build.gradle.kts | head -1)
           BODY="dev 分支每次构建覆盖同一个包。带 .debug 后缀，可与正式版共存。调试版版本独立于正式版，按日常改动递增。
 
           skipflow-version: ${VER}
-          skipflow-code: ${CODE}
-          capture-version: ${CAP_VER}
-          capture-code: ${CAP_CODE}"
+          skipflow-code: ${CODE}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "SkipFlow · 最新调试包" \
@@ -148,12 +143,6 @@ jobs:
             gh release edit "$TAG" --notes "$BODY"
           fi
           gh release upload "$TAG" app/build/outputs/apk/debug/*.apk --clobber
-          # 采集器是独立 App（包名 com.skipflow.capture），单独传一份
-          if ls capture/build/outputs/apk/debug/*.apk >/dev/null 2>&1; then
-            cp capture/build/outputs/apk/debug/*.apk capture-debug.apk
-            gh release upload "$TAG" capture-debug.apk --clobber
-            echo "采集器下载：https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/capture-debug.apk"
-          fi
           echo "下载地址：https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/app-debug.apk"
 
       # main 分支发布正式版：tag v1.0.0，正式 release（非 prerelease）

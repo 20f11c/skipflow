@@ -17,10 +17,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -67,11 +70,17 @@ private fun CaptureApp() {
     val ctx = LocalContext.current
     var connected by remember { mutableStateOf(CaptureService.instance != null) }
     var overlayOn by remember { mutableStateOf(MarkerOverlay.isShowing()) }
-    var autoCapture by remember { mutableStateOf(CaptureService.enabled) }
+    var autoCapture by remember { mutableStateOf(CollectorPolicy.enabled(ctx)) }
+    var selectedPackages by remember { mutableStateOf(CollectorPolicy.selected(ctx)) }
+    var availableApps by remember { mutableStateOf(emptyList<CollectorApp>()) }
+    var appQuery by remember { mutableStateOf("") }
+    var showAppPicker by remember { mutableStateOf(false) }
     var count by remember { mutableIntStateOf(CaptureService.count) }
     var lines by remember { mutableIntStateOf(0) }
     var bytes by remember { mutableLongStateOf(0L) }
-    var adCount by remember { mutableIntStateOf(0) }
+    var summary by remember { mutableStateOf(Labels.Summary()) }
+    var ruleAdLabeling by remember { mutableStateOf(CollectorPolicy.ruleAdLabelingEnabled(ctx)) }
+    var backfillMinutes by remember { mutableIntStateOf(CollectorPolicy.backfillWindowMinutes(ctx)) }
     var overLimit by remember { mutableStateOf(false) }
     var writeError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -104,6 +113,9 @@ private fun CaptureApp() {
     // 采集器是工具，用户通常希望及时拿到修复，但直接下载会打断当前采集，
     // 所以只标记「有新版本」，由用户点按钮决定何时更新。
     LaunchedEffect(Unit) {
+        availableApps = withContext(Dispatchers.IO) { CollectorPolicy.launchableApps(ctx) }
+        CollectorPolicy.pruneUninstalled(ctx)
+        selectedPackages = CollectorPolicy.selected(ctx)
         if (Updater.shouldAutoCheck(ctx)) {
             val rel = withContext(Dispatchers.IO) { Updater.check(ctx) }
             Updater.markChecked(ctx)
@@ -121,13 +133,14 @@ private fun CaptureApp() {
             // 原来的写法每 3 秒在主线程扫一遍整份 jsonl，界面直接卡成 ANR。
             // 现在挪到 IO 线程，而且降到每 10 秒一次。
             if (tick % 10 == 0) {
-                val (l, b, ads) = withContext(Dispatchers.IO) {
+                val (l, b, stats) = withContext(Dispatchers.IO) {
                     val (lines, bytes) = Capture.stats(ctx)
-                    Triple(lines, bytes, Labels.stats(ctx).first)
+                    val stats = Labels.summary(ctx)
+                    Triple(lines, bytes, stats)
                 }
                 lines = l
                 bytes = b
-                adCount = ads
+                summary = stats
                 overLimit = withContext(Dispatchers.IO) { Capture.overDailyLimit(ctx) }
                 writeError = Jsonl.lastError
             }
@@ -147,7 +160,7 @@ private fun CaptureApp() {
             Text("无障碍采集", fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "刷目标应用时点悬浮条标记广告，同时抓下当时的节点树。",
+                "规则自动识别广告并标记；悬浮窗「广告」按钮用于补标规则漏判的广告。",
                 fontSize = 13.sp,
                 color = Color(0xFF6A6A70),
             )
@@ -187,13 +200,57 @@ private fun CaptureApp() {
 
             Spacer(Modifier.height(12.dp))
 
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("采集应用", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text("已选择 ${selectedPackages.size} 个应用；空白名单不会采集任何内容", fontSize = 12.sp, color = Color(0xFF6A6A70))
+                    }
+                    OutlinedButton(onClick = { showAppPicker = !showAppPicker }) {
+                        Text(if (showAppPicker) "收起" else "选择")
+                    }
+                }
+                if (showAppPicker) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = appQuery,
+                        onValueChange = { appQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("搜索应用名称或包名") },
+                        singleLine = true,
+                    )
+                    val filteredApps = availableApps.filter {
+                        appQuery.isBlank() || it.label.contains(appQuery, true) || it.packageName.contains(appQuery, true)
+                    }.take(80)
+                    filteredApps.forEach { app ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Checkbox(
+                                checked = app.packageName in selectedPackages,
+                                onCheckedChange = { checked ->
+                                    selectedPackages = (if (checked) selectedPackages + app.packageName else selectedPackages - app.packageName)
+                                    CollectorPolicy.setSelected(ctx, selectedPackages)
+                                    CaptureService.instance?.refreshPolicy()
+                                },
+                            )
+                            Column {
+                                Text(app.label, fontSize = 14.sp)
+                                Text(app.packageName, fontSize = 11.sp, color = Color(0xFF6A6A70))
+                            }
+                        }
+                    }
+                    if (filteredApps.isEmpty()) Text("没有匹配的可启动应用", fontSize = 12.sp, color = Color(0xFF6A6A70))
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
             // —— 核心：悬浮窗开关 ——
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("标记悬浮条", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text("标注悬浮条", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "打开后刷抖音时屏幕上有个小条，看到广告点一下即可",
+                            "打开后屏幕上有个小条，点「广告」补标当前广告",
                             fontSize = 12.sp,
                             color = Color(0xFF6A6A70),
                         )
@@ -231,9 +288,9 @@ private fun CaptureApp() {
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("自动采集", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text("启用采集", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "后台持续抓取，用于分析非广告样本",
+                            "关闭后自动采集和手动标记都会停止",
                             fontSize = 12.sp,
                             color = Color(0xFF6A6A70),
                         )
@@ -242,8 +299,54 @@ private fun CaptureApp() {
                         checked = autoCapture,
                         onCheckedChange = {
                             autoCapture = it
-                            CaptureService.enabled = it
+                            CollectorPolicy.setEnabled(ctx, it)
+                            CaptureService.instance?.refreshPolicy()
                         },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // —— 规则自动标记 ——
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("规则自动标记广告", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "自动采集有变化时，用同一套规则判断；命中广告规则就写入 source=rule 的 ad 标签",
+                            fontSize = 12.sp,
+                            color = Color(0xFF6A6A70),
+                        )
+                    }
+                    Switch(
+                        checked = ruleAdLabeling,
+                        onCheckedChange = {
+                            ruleAdLabeling = it
+                            CollectorPolicy.setRuleAdLabelingEnabled(ctx, it)
+                        },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("手动补标时间窗", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "点「广告」后，前后这么多分钟内同 Scene、同可见文本的自动快照回填为广告；0 = 关闭",
+                            fontSize = 12.sp,
+                            color = Color(0xFF6A6A70),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = backfillMinutes.toString(),
+                        onValueChange = { value ->
+                            val n = value.filter { it.isDigit() }.take(3).toIntOrNull() ?: 0
+                            backfillMinutes = n.coerceIn(0, 240)
+                            CollectorPolicy.setBackfillWindowMinutes(ctx, backfillMinutes)
+                        },
+                        modifier = Modifier.width(92.dp),
+                        singleLine = true,
+                        label = { Text("分钟") },
                     )
                 }
             }
@@ -252,8 +355,13 @@ private fun CaptureApp() {
 
             // —— 统计 ——
             Card {
-                StatRow("已标记广告", "$adCount 条")
-                StatRow("自动采集", "$count 次")
+                StatRow("规则识别广告", "${summary.ruleAd} 条")
+                StatRow("手动补标广告", "${summary.manualAd} 条")
+                StatRow("时间线回填广告", "${summary.timelineAd} 条")
+                StatRow("广告快照合计", "${summary.adSnapshots} 条")
+                StatRow("手动非广告 / 不确定", "${summary.manualNotAd} / ${summary.manualUncertain} 条")
+                StatRow("已标注快照", "${summary.labelledSnapshots} 条")
+                StatRow("自动采集写入", "$count 次")
                 StatRow("今日快照", "$lines 条 · ${formatBytes(bytes)}")
                 if (!writeError.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
@@ -267,8 +375,8 @@ private fun CaptureApp() {
                 if (overLimit) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "已到今日采集上限（80MB），自动采集已暂停。\n" +
-                            "手动「标记广告」仍然可用；需要继续采集请清空今日数据。",
+                        "已到今日采集上限（80MB），采集已暂停。\n" +
+                            "需要继续采集请清空今日数据。",
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                         color = Color(0xFFB25000),
@@ -349,12 +457,12 @@ private fun CaptureApp() {
             Card {
                 Text("怎么用", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
-                Step("1", "开启上面的「标记悬浮条」")
-                Step("2", "打开抖音，正常刷")
-                Step("3", "看到广告，点悬浮条上的「标记广告」")
+                Step("1", "开启上面的「标注悬浮条」")
+                Step("2", "打开目标应用，正常刷")
+                Step("3", "看到广告点悬浮条上的「广告」；规则漏判时用它补标，前后时间窗内同文本自动快照会回填")
                 Step("4", "边框转一圈 = 正在抓；震两下 = 已标记；震一下长的 = 没抓到")
                 Step("5", "拖动可以挪位置，长按收起悬浮条")
-                Step("6", "标错了点下面的「撤销上一条」")
+                Step("6", "标错了点下面的「撤销上一条」，会追加修订记录")
             }
 
             Spacer(Modifier.height(12.dp))
@@ -398,7 +506,7 @@ private fun CaptureApp() {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "nodes-*.jsonl 快照 · labels-*.jsonl 标注",
+                    "snapshots-*.jsonl 快照 · scenes-v3-*.jsonl 场景 · labels-v3-*.jsonl 标注",
                     fontSize = 12.sp,
                     color = Color(0xFF6A6A70),
                 )
@@ -423,7 +531,7 @@ private fun CaptureApp() {
                 onClick = {
                     scope.launch {
                         val id = withContext(Dispatchers.IO) { Labels.undoLast(ctx) }
-                        adCount = withContext(Dispatchers.IO) { Labels.stats(ctx).first }
+                        summary = withContext(Dispatchers.IO) { Labels.summary(ctx) }
                         android.widget.Toast.makeText(
                             ctx,
                             if (id.isNullOrBlank()) "没有可撤销的标注" else "已撤销 $id",
@@ -440,11 +548,12 @@ private fun CaptureApp() {
             OutlinedButton(
                 onClick = {
                     count = 0
-                    adCount = 0
+                    summary = Labels.Summary()
                     scope.launch {
                         withContext(Dispatchers.IO) {
                             Capture.clear(ctx)
                             Labels.clear(ctx)
+                            EntityStore.clearCaches()
                         }
                         lines = 0
                         bytes = 0L

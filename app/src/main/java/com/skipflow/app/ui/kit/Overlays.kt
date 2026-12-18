@@ -32,10 +32,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.skipflow.app.R
 import androidx.compose.ui.window.Dialog
 import com.skipflow.app.ui.theme.AppShape
 import com.skipflow.app.ui.theme.AppSpace
@@ -118,7 +122,7 @@ fun ConfirmDialog(
             Spacer(Modifier.height(AppSpace.xl))
             Row(modifier = Modifier.fillMaxWidth()) {
                 SecondaryButton(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
                 )
@@ -137,11 +141,11 @@ fun ConfirmDialog(
     }
 }
 
-/** 三个一级入口。底栏始终出现在每个页面上，进详情也不收起。 */
-enum class AppTab(val label: String) {
-    Home("首页"),
-    Sources("订阅"),
-    Settings("设置"),
+/** 三个一级入口。悬浮 Dock 始终出现在每个页面上，进详情也不收起。 */
+enum class AppTab(val labelRes: Int) {
+    Home(R.string.common_home),
+    Sources(R.string.common_sources),
+    Settings(R.string.common_settings),
 }
 
 private fun AppTab.icon(): ImageVector = when (this) {
@@ -154,18 +158,38 @@ private fun AppTab.icon(): ImageVector = when (this) {
 fun BottomNav(current: AppTab, onSelect: (AppTab) -> Unit) {
     val p = LocalPalette.current
     val feedback = rememberTapFeedback()
-    Column(
+    val shape = RoundedCornerShape(32.dp)
+    val activeBg = if (p.isDark) p.tint else p.ink
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(p.card)
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(p.hairline))
-        Row(modifier = Modifier.fillMaxWidth().height(56.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .shadow(
+                    elevation = if (p.isDark) 6.dp else 10.dp,
+                    shape = shape,
+                    ambientColor = Color.Black.copy(alpha = 0.14f),
+                    spotColor = Color.Black.copy(alpha = 0.18f),
+                )
+                .clip(shape)
+                .background(p.card)
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+        ) {
             AppTab.entries.forEach { tab ->
                 val active = tab == current
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    Column(
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(if (active) activeBg else Color.Transparent),
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxSize()
                             .selectable(
@@ -176,24 +200,24 @@ fun BottomNav(current: AppTab, onSelect: (AppTab) -> Unit) {
                                     onSelect(tab)
                                 },
                             ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Spacer(Modifier.height(6.dp))
                         Icon(
                             imageVector = tab.icon(),
                             contentDescription = null,
-                            tint = if (active) p.ink else p.inkMuted,
-                            modifier = Modifier.size(24.dp),
+                            tint = if (active) Color.White else p.inkMuted,
+                            modifier = Modifier.size(21.dp),
                         )
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.width(7.dp))
                         Text(
-                            text = tab.label,
+                            text = stringResource(tab.labelRes),
                             style = if (active) {
-                                AppType.caption.copy(fontWeight = FontWeight.SemiBold)
+                                AppType.note.copy(fontWeight = FontWeight.SemiBold)
                             } else {
-                                AppType.caption
+                                AppType.note.copy(fontWeight = FontWeight.Medium)
                             },
-                            color = if (active) p.ink else p.inkMuted,
+                            color = if (active) Color.White else p.inkMuted,
                         )
                     }
                 }

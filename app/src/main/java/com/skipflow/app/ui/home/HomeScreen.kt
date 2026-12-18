@@ -1,15 +1,6 @@
 package com.skipflow.app.ui.home
 
-import androidx.compose.ui.unit.sp
-import com.skipflow.app.ui.kit.GradientButton
-import com.skipflow.app.ui.kit.Chevron
-import com.skipflow.app.ui.components.PowerRing
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,40 +10,55 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.skipflow.app.R
 import com.skipflow.app.ui.components.rememberAppIcon
-import com.skipflow.app.ui.kit.Card
-import com.skipflow.app.ui.kit.Divider
+import com.skipflow.app.ui.kit.BrandMark
+import com.skipflow.app.ui.kit.Chevron
+import com.skipflow.app.ui.kit.CircleIconButton
 import com.skipflow.app.ui.kit.Dot
-import com.skipflow.app.ui.kit.ListRow
-import com.skipflow.app.ui.kit.PrimaryButton
-import com.skipflow.app.ui.kit.Screen
-import com.skipflow.app.ui.kit.SectionLabel
-import com.skipflow.app.ui.kit.Tone
+import com.skipflow.app.ui.kit.V3Card
+import com.skipflow.app.ui.kit.V3Container
+import com.skipflow.app.ui.kit.V3SectionLabel
 import com.skipflow.app.ui.theme.AppShape
-import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppType
 import com.skipflow.app.ui.theme.LocalPalette
+import java.util.Calendar
 
-/** 一条授权状态：客观事实，用户只能去系统里改，所以整行可点。 */
+/** 一条授权状态：客观事实，用户只能去系统里改。 */
 data class PermissionRow(
     val title: String,
     val subtitle: String?,
@@ -71,11 +77,8 @@ data class StatItem(
 )
 
 /**
- * 首页。整屏只回答一个问题：现在生效吗。
- *
- * - 生效：状态卡用淡蓝底，圆点是强调色——这是全 App 唯一一处大面积着色面
- * - 不生效：卡片退回白底，把「怎么修」的那一步直接放进卡里
- * 下面的三组内容语义分开：用户偏好（开关）、系统授权（只能去系统改）、已发生的事实（统计）。
+ * 首页（Bento Console）：6 栏栅格，主卡不是最大的卡片，而是唯一的控制面。
+ * 今日跳过 / 平均响应 / 7 天趋势 / 权限 / 应用 / 最近活动各占一个磁贴。
  */
 @Composable
 fun HomeScreen(
@@ -85,16 +88,11 @@ fun HomeScreen(
     permissions: List<PermissionRow>,
     stats: List<StatItem>,
     statsFootnote: String,
-    /** 今日总数（设计稿：已跳过广告 N 次）。 */
     totalToday: Int,
-    /** 平均响应耗时文案（真实测量，不是估算）。 */
     avgLatencyText: String,
-    /** 柱状图数据 0..1。 */
-    weeklyBars: List<Float>,
-    /** 规则概览：方案 §5.1 第 4 项，显示已启用规则与状态。 */
+    weeklyCounts: List<Int>,
     ruleSummary: String,
     ruleStatus: String,
-    /** 最近活动：方案 §5.1 第 5 项，展示最近几条记录。 */
     recentActivity: List<String>,
     actionLabel: String?,
     onOpenSources: () -> Unit,
@@ -104,294 +102,572 @@ fun HomeScreen(
     bottomInset: Dp,
 ) {
     val p = LocalPalette.current
-    Screen(title = "SkipFlow", bottomInset = bottomInset) {
+    val primary = when {
+        actionLabel != null -> onAction
+        else -> onStatusClick
+    }
 
-        // ① 电源环 + 状态标题（设计稿的核心视觉）
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    V3Container(bottomInset = bottomInset) {
+        // 顶栏
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Spacer(Modifier.height(AppSpace.s))
-            PowerRing(
-                running = running,
-                size = 168.dp,
-                gradientStart = p.brandGradientStart,
-                gradientEnd = p.brandGradientEnd,
-                idleColor = p.inkMuted,
-            )
-            Spacer(Modifier.height(AppSpace.l))
+            BrandMark(size = 34.dp)
+            Spacer(Modifier.width(10.dp))
             Text(
-                text = headline,
-                style = AppType.title,
+                text = "SkipFlow",
+                style = AppType.title.copy(fontWeight = FontWeight.Bold),
                 color = p.ink,
-                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(AppSpace.xs))
-            Text(
-                text = subtitle,
-                style = AppType.note,
-                color = p.inkSoft,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = AppSpace.xl),
+            CircleIconButton(
+                icon = Icons.Outlined.Schedule,
+                label = stringResource(R.string.run_log_title),
+                onClick = onOpenLog,
             )
         }
+        Spacer(Modifier.height(14.dp))
 
-        // ② 主操作：渐变按钮（运行中显示暂停，否则显示启用）
-        Spacer(Modifier.height(AppSpace.xl))
-        GradientButton(
-            text = actionLabel ?: if (running) "暂停自动化" else "启用自动化",
-            onClick = if (actionLabel != null) onAction else onStatusClick,
-            modifier = Modifier.padding(horizontal = AppSpace.l),
-            leading = {
-                Icon(
-                    imageVector = if (running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-        )
-
-        // ③ 应用状态卡列表（设计稿：每个应用一行，非数字统计）
-        if (stats.isNotEmpty()) {
-            SectionLabel("正在运行")
-            Card {
-                stats.forEachIndexed { index, item ->
-                    if (index > 0) Divider()
-                    AppStatusRow(
-                        item = item,
-                        running = running,
-                        onClick = onOpenSources,
-                    )
-                }
-            }
-        }
-
-        // ④ 今日运行统计（设计稿：数字 + 柱状图）
-        SectionLabel("今日运行统计")
-        Card {
-            Column(modifier = Modifier.padding(AppSpace.l)) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("已跳过广告", style = AppType.caption, color = p.inkMuted)
-                        Spacer(Modifier.height(AppSpace.xs))
+        // Bento 第二行：状态主卡 + 右列两张读数卡
+        Row(
+            modifier = Modifier.fillMaxWidth().height(206.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            HeroCard(
+                running = running,
+                headline = headline,
+                subtitle = subtitle,
+                actionLabel = actionLabel,
+                onClick = primary,
+                modifier = Modifier.weight(1.62f).fillMaxHeight(),
+            )
+            Column(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                V3Card(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            stringResource(R.string.home_today_skipped),
+                            style = AppType.caption,
+                            color = p.inkMuted,
+                        )
                         Row(verticalAlignment = Alignment.Bottom) {
                             Text(
-                                text = "$totalToday",
-                                style = AppType.display.copy(fontSize = 30.sp),
+                                text = totalToday.toString(),
+                                style = AppType.display.copy(fontSize = 27.sp, lineHeight = 30.sp),
                                 color = p.ink,
+                                maxLines = 1,
                             )
                             Text(
-                                text = " 次",
-                                style = AppType.note,
+                                text = stringResource(R.string.home_times_suffix),
+                                style = AppType.caption,
                                 color = p.inkMuted,
-                                modifier = Modifier.padding(bottom = 4.dp),
+                                modifier = Modifier.padding(bottom = 3.dp),
                             )
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        // 这里原来显示「节省时间」，但那个数字是编的：
-                        // 节省时间需要知道广告原本多长，而绝大多数信息流广告
-                        // 读不到倒计时（实测 949 个快照只有 6 个带秒数，还都是
-                        // 「3s 后可上滑」的滑动锁）。换成真实可测的响应耗时。
-                        Text("平均响应", style = AppType.caption, color = p.inkMuted)
-                        Spacer(Modifier.height(AppSpace.xs))
-                        Text(
-                            text = avgLatencyText,
-                            style = AppType.heading,
-                            color = p.ink,
-                        )
-                    }
-                    WeeklyBars(
-                        values = weeklyBars,
-                        startColor = p.brandGradientStart,
-                        endColor = p.brandGradientEnd,
-                    )
                 }
-            }
-        }
-
-        if (statsFootnote.isNotEmpty()) {
-            Spacer(Modifier.height(AppSpace.m))
-            Text(
-                text = statsFootnote,
-                style = AppType.caption,
-                color = p.inkMuted,
-                modifier = Modifier.padding(horizontal = AppSpace.l),
-            )
-        }
-
-        // ⑤ 最近活动 —— 这也是运行日志的唯一入口。
-        // 日志是低频的诊断工具，不值得占一个一级 tab；但用户遇到问题时
-        // 需要能从这里进去，所以「最近几条 + 查看全部」是它的自然入口。
-        SectionLabel("最近活动")
-        Card {
-            if (recentActivity.isEmpty()) {
-                Column(modifier = Modifier.fillMaxWidth().padding(AppSpace.l)) {
-                    Text(
-                        text = "还没有运行记录",
-                        style = AppType.row,
-                        color = p.ink,
-                    )
-                    Spacer(Modifier.height(AppSpace.xs))
-                    Text(
-                        text = "规则命中并执行动作后，这里会显示最近几条",
-                        style = AppType.caption,
-                        color = p.inkMuted,
-                    )
-                }
-                Divider()
-            } else {
-                recentActivity.take(3).forEach { line ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpace.l, vertical = AppSpace.m),
-                        verticalAlignment = Alignment.CenterVertically,
+                V3Card(
+                    modifier = Modifier.weight(1f),
+                    background = p.tintSoft,
+                    borderColor = p.tint.copy(alpha = 0.20f),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = line,
-                            style = AppType.note,
+                            stringResource(R.string.home_avg_response),
+                            style = AppType.caption,
                             color = p.inkSoft,
+                        )
+                        Text(
+                            text = avgLatencyText,
+                            style = AppType.title.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                            color = p.tintText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Divider()
                 }
             }
-            ListRow(title = "查看全部日志", onClick = onOpenLog)
+        }
+        Spacer(Modifier.height(10.dp))
+
+        // Bento 第三行：趋势 + 权限
+        Row(
+            modifier = Modifier.fillMaxWidth().height(130.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TrendCard(
+                counts = weeklyCounts,
+                modifier = Modifier.weight(1.62f).fillMaxHeight(),
+            )
+            PermissionCard(
+                permissions = permissions,
+                running = running,
+                onStatusClick = onStatusClick,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
         }
 
-        // ⑥ 其他权限
-        SectionLabel("其他权限")
-        Card {
-            permissions.forEachIndexed { index, row ->
-                if (index > 0) Divider()
-                ListRow(
-                    title = row.title,
-                    subtitle = row.subtitle,
-                    value = row.value,
-                    valueTone = if (row.ok) Tone.Success else Tone.Danger,
-                    onClick = row.onClick,
+        // 我的应用
+        V3SectionLabel(
+            title = stringResource(R.string.home_my_apps),
+            trailing = stringResource(R.string.home_manage),
+            trailingTint = true,
+            onClick = onOpenSources,
+        )
+        if (stats.isEmpty()) {
+            V3Card {
+                Column(Modifier.padding(16.dp)) {
+                    Text(stringResource(R.string.home_no_apps), style = AppType.row, color = p.ink)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        stringResource(R.string.home_no_apps_desc),
+                        style = AppType.caption,
+                        color = p.inkMuted,
+                    )
+                }
+            }
+        } else {
+            stats.take(4).chunked(2).forEachIndexed { rowIndex, pair ->
+                if (rowIndex > 0) Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pair.forEach { item ->
+                        AppTile(
+                            item = item,
+                            running = running,
+                            onClick = onOpenSources,
+                            modifier = Modifier.weight(1f).heightIn(min = 124.dp),
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        // 最近活动
+        V3SectionLabel(
+            title = stringResource(R.string.home_recent_activity),
+            trailing = stringResource(R.string.home_all_logs),
+            trailingTint = true,
+            onClick = onOpenLog,
+        )
+        if (recentActivity.isEmpty()) {
+            V3Card {
+                Text(
+                    text = stringResource(R.string.home_no_events),
+                    style = AppType.note,
+                    color = p.inkMuted,
+                    modifier = Modifier.padding(16.dp),
                 )
             }
-        }
-
-        Spacer(Modifier.height(AppSpace.xl))
-    }
-}
-
-/** 单个应用的状态卡行：图标 + 名称 + 运行状态 + 右侧绿点。 */
-@Composable
-private fun AppStatusRow(
-    item: StatItem,
-    running: Boolean,
-    onClick: () -> Unit,
-) {
-    val p = LocalPalette.current
-    val density = LocalDensity.current
-    val iconPx = with(density) { 38.dp.roundToPx() }
-    val icon = rememberAppIcon(item.packageName, iconPx)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = AppSpace.l, vertical = AppSpace.m),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (icon == null) item.fallbackColor else Color.Transparent),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (icon != null) {
-                Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(38.dp))
-            } else {
-                Text(text = item.short, style = AppType.heading, color = Color.White)
+        } else {
+            Column(Modifier.fillMaxWidth()) {
+                recentActivity.take(2).forEachIndexed { index, line ->
+                    if (index > 0) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(p.hairline.copy(alpha = 0.65f)),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button, onClick = onOpenLog)
+                            .padding(vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Dot(color = if (index == 0) p.tint else p.success, size = 6.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = line,
+                            style = AppType.note,
+                            color = p.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
-        Spacer(Modifier.width(AppSpace.m))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = item.label, style = AppType.row, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = if (running) "运行中 · 已处理 ${item.count} 次" else "已暂停",
-                style = AppType.caption,
-                color = p.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(AppSpace.s))
-        // 状态点：运行中绿色，暂停灰色。同时右侧有箭头表示可进入
-        Dot(color = if (running) p.success else p.track, size = 7.dp)
-        Spacer(Modifier.width(AppSpace.s))
-        Chevron(color = p.inkMuted)
-    }
-}
-
-/** 今日统计旁的小柱状图（设计稿右下角那组柱子）。 */
-@Composable
-private fun WeeklyBars(
-    values: List<Float>,
-    startColor: Color,
-    endColor: Color,
-) {
-    if (values.isEmpty()) return
-    Row(
-        modifier = Modifier.height(36.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        values.forEach { v ->
-            Box(
-                modifier = Modifier
-                    .width(5.dp)
-                    .height((8 + v * 28).dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Brush.verticalGradient(listOf(endColor, startColor))),
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatCell(item: StatItem, modifier: Modifier = Modifier) {
-    val p = LocalPalette.current
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        AppIconTile(item)
-        Spacer(Modifier.height(6.dp))
-        Text(text = "${item.count} 次", style = AppType.number, color = p.ink)
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
-            text = item.label,
+            text = statsFootnote,
             style = AppType.caption,
             color = p.inkMuted,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(start = 2.dp),
         )
     }
 }
 
-/** 40dp 圆角图标：优先画目标 App 的真实图标，取不到才退回「纯色块 + 一个字」。 */
 @Composable
-private fun AppIconTile(item: StatItem) {
-    val density = LocalDensity.current
-    val sizePx = with(density) { 40.dp.roundToPx() }
-    val icon = rememberAppIcon(item.packageName, sizePx)
+private fun HeroCard(
+    running: Boolean,
+    headline: String,
+    subtitle: String,
+    actionLabel: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    val actionIcon = if (running && actionLabel == null) Icons.Filled.Pause else Icons.Filled.PlayArrow
+    val statusNote = when {
+        actionLabel != null -> actionLabel
+        running -> stringResource(R.string.home_guard_idle)
+        else -> stringResource(R.string.home_guard_start)
+    }
+    val shape = AppShape.hero
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.linearGradient(p.hero.colors),
+            ),
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            drawCircle(
+                color = Color.White.copy(alpha = 0.055f),
+                radius = w * 0.46f,
+                center = Offset(w * 0.98f, h * 0.08f),
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.045f),
+                radius = w * 0.28f,
+                center = Offset(w * 0.90f, h * 0.42f),
+            )
+        }
+        Column(
+            modifier = Modifier.matchParentSize().padding(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.home_kicker),
+                    style = AppType.caption.copy(fontSize = 9.sp, letterSpacing = 1.sp),
+                    color = Color.White.copy(alpha = 0.55f),
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Dot(
+                        color = if (running) p.brandGradientEnd else Color.White.copy(alpha = 0.5f),
+                        size = 6.dp,
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (running) {
+                            stringResource(R.string.home_status_running)
+                        } else {
+                            stringResource(R.string.home_status_paused)
+                        },
+                        style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                        .clickable(role = Role.Button, onClick = onClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = actionIcon,
+                        contentDescription = actionLabel ?: if (running) {
+                            stringResource(R.string.home_cd_pause)
+                        } else {
+                            stringResource(R.string.home_cd_start)
+                        },
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = headline,
+                        style = AppType.title.copy(
+                            fontSize = 21.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = subtitle,
+                        style = AppType.caption.copy(fontSize = 11.sp, lineHeight = 15.sp),
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Dot(
+                    color = if (running) p.brandGradientEnd else Color.White.copy(alpha = 0.45f),
+                    size = 6.dp,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = statusNote,
+                    style = AppType.caption.copy(fontSize = 11.sp),
+                    color = Color.White.copy(alpha = 0.68f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrendCard(counts: List<Int>, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val data = counts.takeLast(7).ifEmpty { List(7) { 0 } }
+    val max = (data.maxOrNull() ?: 0).coerceAtLeast(1)
+    val total = data.sum()
+    val labels = weekdayLabels(data.size, stringArrayResource(R.array.weekdays_short))
+    V3Card(modifier = modifier) {
+        Column(Modifier.fillMaxSize().padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.home_trend_7d),
+                    style = AppType.note.copy(fontWeight = FontWeight.Medium),
+                    color = p.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    stringResource(R.string.home_trend_total, total),
+                    style = AppType.caption,
+                    color = p.inkMuted,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(70.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                data.forEachIndexed { index, count ->
+                    val today = index == data.lastIndex
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.Bottom,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = if (count < 10_000) "$count" else "1万+",
+                            style = AppType.caption.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                            color = if (today) p.tintText else p.inkMuted,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((3 + count * 34f / max).dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    p.tint.copy(
+                                        alpha = if (today) 1f else if (p.isDark) 0.42f else 0.25f,
+                                    ),
+                                ),
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = labels.getOrElse(index) { "" },
+                            style = AppType.caption.copy(fontSize = 10.sp, lineHeight = 11.sp),
+                            color = if (today) p.inkSoft else p.inkMuted,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun weekdayLabels(count: Int, names: Array<String>): List<String> {
+    val today = Calendar.getInstance()
+    return List(count) { i ->
+        val cal = today.clone() as Calendar
+        cal.add(Calendar.DAY_OF_YEAR, -(count - 1 - i))
+        names[cal.get(Calendar.DAY_OF_WEEK) - 1]
+    }
+}
+
+@Composable
+private fun PermissionCard(
+    permissions: List<PermissionRow>,
+    running: Boolean,
+    onStatusClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    val total = permissions.size + 1
+    val ready = permissions.count { it.ok } + if (running) 1 else 0
+    val allOk = ready >= total
+    val tone = if (allOk) p.success else p.warn
+    val bg = if (allOk) p.successSoft else p.warnSoft
+    val onClick = permissions.firstOrNull { !it.ok }?.onClick ?: onStatusClick
+    V3Card(
+        modifier = modifier,
+        background = bg,
+        borderColor = tone.copy(alpha = 0.25f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = tone,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.home_permission),
+                    style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = tone,
+                    modifier = Modifier.weight(1f),
+                )
+                Chevron(color = tone, size = 10.dp)
+            }
+            Column {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = ready.toString(),
+                        style = AppType.title.copy(
+                            fontSize = 22.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = if (allOk) tone else p.ink,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "/$total",
+                        style = AppType.caption,
+                        color = if (allOk) tone else p.inkMuted,
+                        modifier = Modifier.padding(bottom = 1.dp),
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (allOk) {
+                        stringResource(R.string.home_all_ok)
+                    } else {
+                        stringResource(R.string.home_pending)
+                    },
+                    style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (allOk) tone else p.warn,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppTile(
+    item: StatItem,
+    running: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    V3Card(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppStatIcon(item)
+                Spacer(Modifier.weight(1f))
+                Chevron(color = p.inkMuted, size = 11.dp)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = item.label,
+                style = AppType.row.copy(fontWeight = FontWeight.SemiBold),
+                color = p.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Dot(color = if (running) p.success else p.track, size = 6.dp)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (running) {
+                        stringResource(R.string.home_app_running_format, item.count)
+                    } else {
+                        stringResource(R.string.home_app_paused_format, item.count)
+                    },
+                    style = AppType.caption,
+                    color = p.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppStatIcon(item: StatItem) {
+    val px = with(LocalDensity.current) { 40.dp.roundToPx() }
+    val icon = rememberAppIcon(item.packageName, px)
     Box(
         modifier = Modifier
             .size(40.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (icon == null) item.fallbackColor else Color.Transparent),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) {
-            Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(40.dp))
+            Image(
+                bitmap = icon,
+                contentDescription = null,
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)),
+            )
         } else {
             Text(
                 text = item.short,

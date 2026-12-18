@@ -30,8 +30,8 @@ val RELEASE_VERSION_CODE = 11
  * 装在一起不会冲突，所以版本号不需要靠 -debug 后缀区分 —— 那样只会让
  * 设置页和更新提示里的版本号又长又难看。两条线各自独立递增即可。
  */
-val DEBUG_VERSION_NAME = "1.1.2"
-val DEBUG_VERSION_CODE = 11
+val DEBUG_VERSION_NAME = "1.1.14"
+val DEBUG_VERSION_CODE = 23
 
 /**
  * 正式版签名配置。凭据放 `keystore.properties`（已 gitignore，**必须自行备份**：
@@ -162,6 +162,7 @@ androidComponents {
 }
 
 dependencies {
+    implementation(project(":core:rules"))
     implementation("androidx.core:core-ktx:1.18.0")
     implementation("androidx.activity:activity-compose:1.13.0")
 
@@ -176,4 +177,6 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    // RuleParser 单测在本地 JVM 跑，需要使用真实 org.json 实现而非 Android stub
+    testImplementation("org.json:json:20240303")
 }

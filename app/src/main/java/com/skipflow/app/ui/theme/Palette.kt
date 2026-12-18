@@ -3,6 +3,16 @@ package com.skipflow.app.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
+/** 一组三段渐变令牌，页面只引用语义角色，不直接写色值。 */
+@Immutable
+data class GradientTokens(
+    val start: Color,
+    val middle: Color,
+    val end: Color,
+) {
+    val colors: List<Color> get() = listOf(start, middle, end)
+}
+
 /**
  * 语义色板 — 品牌化配色（SkipFlow Logo 的海军蓝 + 电光蓝）。
  *
@@ -48,6 +58,10 @@ data class Palette(
     /** 品牌渐变起点/终点（仅用于 logo 与首页主视觉，克制使用）。 */
     val brandGradientStart: Color,
     val brandGradientEnd: Color,
+    /** 首页运行 Hero 与详情页主 Tile 的深蓝渐变。 */
+    val hero: GradientTokens,
+    /** 订阅页置顶来源卡片的品牌深蓝渐变。 */
+    val sourceHero: GradientTokens,
     /** 成功状态色（文字，实测 ≥4.5:1）。 */
     val success: Color,
     val successSoft: Color,
@@ -79,6 +93,16 @@ val LightPalette = Palette(
     brandSurface = Color(0xFF1B3A6B),
     brandGradientStart = Color(0xFF168BFF),
     brandGradientEnd = Color(0xFF20DCEB),
+    hero = GradientTokens(
+        start = Color(0xFF071B3C),
+        middle = Color(0xFF0A356B),
+        end = Color(0xFF0B4E86),
+    ),
+    sourceHero = GradientTokens(
+        start = Color(0xFF081B3F),
+        middle = Color(0xFF0B3A75),
+        end = Color(0xFF0A5A96),
+    ),
     success = Color(0xFF1E7B34),
     successSoft = Color(0xFFE3F5E8),
     warn = Color(0xFF8A5A00),
@@ -105,6 +129,16 @@ val DarkPalette = Palette(
     brandSurface = Color(0xFF16294F),
     brandGradientStart = Color(0xFF168BFF),
     brandGradientEnd = Color(0xFF20DCEB),
+    hero = GradientTokens(
+        start = Color(0xFF071B3C),
+        middle = Color(0xFF0A356B),
+        end = Color(0xFF0B4E86),
+    ),
+    sourceHero = GradientTokens(
+        start = Color(0xFF081B3F),
+        middle = Color(0xFF0B3A75),
+        end = Color(0xFF0A5A96),
+    ),
     success = Color(0xFF30D158),
     successSoft = Color(0xFF12351F),
     warn = Color(0xFFFF9F0A),

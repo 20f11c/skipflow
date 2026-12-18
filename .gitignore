@@ -12,6 +12,7 @@ local.properties
 
 # 正式版签名：绝不进版本库
 keystore.properties
+capture-keystore.properties
 keystore/
 *.jks
 *.keystore
@@ -38,3 +39,10 @@ keystore/
 # 根目录的临时抓图与 ui dump 不入库
 /*.png
 /*.xml
+
+/core/rules/build
+
+/capture/build
+
+__pycache__/
+*.pyc

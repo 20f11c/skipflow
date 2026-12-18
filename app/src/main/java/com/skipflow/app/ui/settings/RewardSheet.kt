@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,23 +48,31 @@ fun RewardSheet(
     val ctx = LocalContext.current
     val p = LocalPalette.current
 
-    Sheet(visible = visible, title = "支持一下", onDismiss = onDismiss) {
+    Sheet(
+        visible = visible,
+        title = stringResource(R.string.reward_title),
+        onDismiss = onDismiss,
+    ) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Image(
                 painter = painterResource(R.drawable.wechat_reward),
-                contentDescription = "微信赞赏码",
+                contentDescription = stringResource(R.string.reward_qr_cd),
                 modifier = Modifier
                     .size(260.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable {
-                        Toast.makeText(ctx, "长按图片可保存", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            ctx,
+                            ctx.getString(R.string.reward_long_press_toast),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     },
             )
         }
 
         Spacer(Modifier.height(AppSpace.m))
         Text(
-            text = "用微信「扫一扫」识别，或保存后从相册选择",
+            text = stringResource(R.string.reward_hint),
             style = AppType.note,
             color = p.inkSoft,
             textAlign = TextAlign.Center,
@@ -73,12 +82,14 @@ fun RewardSheet(
 
         Row(modifier = Modifier.fillMaxWidth()) {
             SecondaryButton(
-                text = "保存到相册",
+                text = stringResource(R.string.reward_save),
                 onClick = {
                     val ok = Reward.saveToGallery(ctx)
                     Toast.makeText(
                         ctx,
-                        if (ok) "已保存，打开微信扫一扫→相册选它" else "保存失败",
+                        ctx.getString(
+                            if (ok) R.string.reward_saved else R.string.reward_save_failed,
+                        ),
                         Toast.LENGTH_LONG,
                     ).show()
                 },
@@ -86,7 +97,7 @@ fun RewardSheet(
             )
             Spacer(Modifier.width(AppSpace.s))
             PrimaryButton(
-                text = "分享给微信",
+                text = stringResource(R.string.reward_share),
                 onClick = { Reward.share(ctx) },
                 modifier = Modifier.weight(1f),
             )
@@ -95,9 +106,9 @@ fun RewardSheet(
         Spacer(Modifier.height(AppSpace.s))
         Text(
             text = if (Reward.isWechatInstalled(ctx)) {
-                "提示：分享面板里选微信，发给自己后点开图片长按即可识别"
+                stringResource(R.string.reward_share_hint)
             } else {
-                "未检测到微信，可先保存图片，装了微信后再从相册识别"
+                stringResource(R.string.reward_no_wechat)
             },
             style = AppType.note,
             color = p.inkSoft,

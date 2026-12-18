@@ -1,0 +1,83 @@
+name: Capture APK compile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compile-capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)"
+          SDKMANAGER="${SDKMANAGER:-$(command -v sdkmanager)}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platforms;android-36" "platform-tools" "build-tools;36.1.0" >/dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.4'
+
+      - name: Decode capture keystore
+        run: |
+          if [ -z "$CAPTURE_KEYSTORE_B64" ]; then
+            echo "缺少 CAPTURE_KEYSTORE_BASE64，采集器将退回默认 debug 签名（每次构建签名都会变）"
+            exit 1
+          fi
+          echo "$CAPTURE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/capture.jks"
+          echo "CAPTURE_KEYSTORE_PATH=$RUNNER_TEMP/capture.jks" >> "$GITHUB_ENV"
+          echo "CAPTURE_KEYSTORE_PASSWORD=$CAPTURE_KEYSTORE_PW" >> "$GITHUB_ENV"
+          echo "CAPTURE_KEY_ALIAS=$CAPTURE_KEY_ALIAS" >> "$GITHUB_ENV"
+        env:
+          CAPTURE_KEYSTORE_B64: ${{ secrets.CAPTURE_KEYSTORE_BASE64 }}
+          CAPTURE_KEYSTORE_PW: ${{ secrets.CAPTURE_KEYSTORE_PASSWORD }}
+          CAPTURE_KEY_ALIAS: ${{ secrets.CAPTURE_KEY_ALIAS }}
+
+      - name: Compile collector debug APK
+        run: gradle :capture:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify capture signing certificate
+        run: |
+          BT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs capture/build/outputs/apk/debug/*.apk | head -12
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capture-debug
+          path: capture/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Publish capture debug APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=debug
+          CAP_VER=$(grep -oP 'versionName = "\K[^"]+' capture/build.gradle.kts | head -1)
+          CAP_CODE=$(grep -oP 'versionCode = \K\d+' capture/build.gradle.kts | head -1)
+          cp capture/build/outputs/apk/debug/*.apk capture-debug.apk
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            NOTES=$(printf 'capture-version: %s\ncapture-code: %s' "$CAP_VER" "$CAP_CODE")
+            gh release create "$TAG" --title "SkipFlow · 最新调试包" --notes "$NOTES" --prerelease
+          else
+            gh release upload "$TAG" capture-debug.apk --clobber
+            NOTES=$(gh release view "$TAG" --json body -q .body)
+            # 只更新采集器版本标记，保留主应用标记和正文
+            NOTES=$(printf '%s\n' "$NOTES" | sed '/^capture-version:/d; /^capture-code:/d')
+            NOTES=$(printf '%s\n\ncapture-version: %s\ncapture-code: %s' "$NOTES" "$CAP_VER" "$CAP_CODE")
+            gh release edit "$TAG" --notes "$NOTES"
+          fi
+          echo "采集器下载：https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/capture-debug.apk"

@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.skipflow.app.R
 import com.skipflow.app.ui.kit.Card
 import com.skipflow.app.ui.kit.Divider
 import com.skipflow.app.ui.kit.ListRow
@@ -53,37 +55,41 @@ fun DiagnosticsScreen(
     bottomInset: Dp,
 ) {
     val p = LocalPalette.current
-    Screen(title = "诊断", onBack = onBack, bottomInset = bottomInset) {
-        SectionLabel("运行")
+    Screen(title = stringResource(R.string.diag_title), onBack = onBack, bottomInset = bottomInset) {
+        SectionLabel(stringResource(R.string.diag_section_run))
         Card {
             ListRow(
-                title = "连接",
-                value = if (state.connected) "已连接" else "未连接",
+                title = stringResource(R.string.diag_connection),
+                value = if (state.connected) {
+                    stringResource(R.string.diag_connected)
+                } else {
+                    stringResource(R.string.diag_disconnected)
+                },
                 valueTone = if (state.connected) Tone.Success else Tone.Danger,
                 showChevron = false,
             )
             Divider()
             ListRow(
-                title = "检测结果",
-                value = state.status.ifEmpty { "尚未开始" },
+                title = stringResource(R.string.diag_result),
+                value = state.status.ifEmpty { stringResource(R.string.diag_not_started) },
                 showChevron = false,
             )
             Divider()
             ListRow(
-                title = "前台应用",
+                title = stringResource(R.string.diag_foreground),
                 value = state.foreground.ifEmpty { "—" },
                 showChevron = false,
             )
             Divider()
             ListRow(
-                title = "节点数",
+                title = stringResource(R.string.diag_nodes),
                 value = if (state.nodeCount > 0) "${state.nodeCount}" else "—",
                 showChevron = false,
             )
             if (state.lastAction.isNotEmpty()) {
                 Divider()
                 ListRow(
-                    title = "最近动作",
+                    title = stringResource(R.string.diag_last_action),
                     value = state.lastAction,
                     valueTone = Tone.Success,
                     showChevron = false,
@@ -91,19 +97,19 @@ fun DiagnosticsScreen(
             }
         }
 
-        SectionLabel("权限")
+        SectionLabel(stringResource(R.string.diag_section_perms))
         Card {
             ListRow(
-                title = "无障碍服务",
+                title = stringResource(R.string.diag_a11y),
                 subtitle = when {
-                    state.connected -> "正在运行，可以读到目标应用界面"
-                    state.enabledInSettings -> "已勾选，等待系统连接"
-                    else -> "未开启。没有它，规则一条都不会执行"
+                    state.connected -> stringResource(R.string.diag_a11y_connected_sub)
+                    state.enabledInSettings -> stringResource(R.string.diag_a11y_waiting_sub)
+                    else -> stringResource(R.string.diag_a11y_off_sub)
                 },
                 value = when {
-                    state.connected -> "运行中"
-                    state.enabledInSettings -> "连接中"
-                    else -> "去开启"
+                    state.connected -> stringResource(R.string.diag_status_running)
+                    state.enabledInSettings -> stringResource(R.string.diag_status_connecting)
+                    else -> stringResource(R.string.diag_status_open)
                 },
                 valueTone = when {
                     state.connected -> Tone.Success
@@ -114,28 +120,36 @@ fun DiagnosticsScreen(
             )
             Divider()
             ListRow(
-                title = "后台运行",
+                title = stringResource(R.string.perm_battery),
                 subtitle = if (state.batteryOk) {
-                    "系统不会冻结本应用"
+                    stringResource(R.string.diag_battery_ok_sub)
                 } else {
-                    "部分机型会冻结后台，收不到界面变化"
+                    stringResource(R.string.diag_battery_off_sub)
                 },
-                value = if (state.batteryOk) "已允许" else "去设置",
+                value = if (state.batteryOk) {
+                    stringResource(R.string.common_allowed)
+                } else {
+                    stringResource(R.string.diag_battery_settings)
+                },
                 valueTone = if (state.batteryOk) Tone.Success else Tone.Danger,
                 onClick = onOpenBattery,
             )
             Divider()
             ListRow(
-                title = "通知",
-                subtitle = "前台服务保活提示需要它",
-                value = if (state.notificationsOk) "已开启" else "去开启",
+                title = stringResource(R.string.perm_notifications),
+                subtitle = stringResource(R.string.diag_notifications_sub),
+                value = if (state.notificationsOk) {
+                    stringResource(R.string.common_enabled)
+                } else {
+                    stringResource(R.string.diag_status_open)
+                },
                 valueTone = if (state.notificationsOk) Tone.Success else Tone.Danger,
                 onClick = onOpenNotifications,
             )
         }
 
         if (state.lastText.isNotEmpty()) {
-            SectionLabel("页面文本")
+            SectionLabel(stringResource(R.string.diag_section_text))
             Card {
                 Column(modifier = Modifier.fillMaxWidth().padding(AppSpace.l)) {
                     Text(
@@ -147,15 +161,14 @@ fun DiagnosticsScreen(
             }
         }
 
-        SectionLabel("说明")
+        SectionLabel(stringResource(R.string.diag_section_notes))
         Notice(
-            text = "广告浮层常被标记为「对无障碍不重要」。不带 flagIncludeNotImportantViews 时，" +
-                "它在节点树里根本不存在，看起来就像无障碍读不到广告。",
+            text = stringResource(R.string.diag_notes),
         )
 
         Spacer(Modifier.height(AppSpace.xl))
         Column(modifier = Modifier.padding(horizontal = AppSpace.l)) {
-            SecondaryButton(text = "立即检测一次", onClick = onScan)
+            SecondaryButton(text = stringResource(R.string.diag_scan), onClick = onScan)
         }
     }
 }

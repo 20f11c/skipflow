@@ -25,12 +25,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.skipflow.app.DevLog
+import com.skipflow.app.R
 import com.skipflow.app.log.LogDb
 import com.skipflow.app.ui.kit.Card
 import com.skipflow.app.ui.kit.ConfirmDialog
@@ -56,7 +58,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 
 private const val PAGE_SIZE = 200
-private val LEVEL_LABELS = listOf("全部", "信息+", "警告+", "错误")
 private val LEVEL_VALUES = listOf<Char?>(null, 'I', 'W', 'E')
 
 /**
@@ -76,6 +77,12 @@ fun LogScreen(
 ) {
     val p = LocalPalette.current
     val listState = rememberLazyListState()
+    val levelLabels = listOf(
+        stringResource(R.string.subscribe_all),
+        stringResource(R.string.log_level_info),
+        stringResource(R.string.log_level_warn),
+        stringResource(R.string.log_level_error),
+    )
 
     var keyword by remember { mutableStateOf("") }
     var levelIndex by remember { mutableStateOf(0) }
@@ -99,27 +106,36 @@ fun LogScreen(
 
     // 底栏在所有页面都显示，可以直接切回首页/订阅/设置，不需要额外的返回按钮。
     Screen(
-        title = "运行日志",
+        title = stringResource(R.string.run_log_title),
         scroll = false,
         bottomInset = bottomInset,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Card {
                 SwitchRow(
-                    title = "记录运行日志",
-                    subtitle = if (enabled) "正在写入本机数据库" else "开启后写入本机数据库，重启不丢",
+                    title = stringResource(R.string.log_record_title),
+                    subtitle = if (enabled) {
+                        stringResource(R.string.log_record_on)
+                    } else {
+                        stringResource(R.string.log_record_off)
+                    },
                     checked = enabled,
                     onCheckedChange = onToggle,
                 )
                 Divider()
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    LogAction("复制", onCopy, Modifier.weight(1f))
+                    LogAction(stringResource(R.string.common_copy), onCopy, Modifier.weight(1f))
                     VerticalHairline()
-                    LogAction("分享", onShare, Modifier.weight(1f))
+                    LogAction(stringResource(R.string.common_share), onShare, Modifier.weight(1f))
                     VerticalHairline()
-                    LogAction("清空", {
-                        confirmClear = true
-                    }, Modifier.weight(1f), danger = true)
+                    LogAction(
+                        stringResource(R.string.common_clear),
+                        {
+                            confirmClear = true
+                        },
+                        Modifier.weight(1f),
+                        danger = true,
+                    )
                 }
                 Divider()
                 Row(
@@ -129,13 +145,13 @@ fun LogScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${formatBytes(bytes)} · 共 $total 条",
+                        text = stringResource(R.string.log_stats, formatBytes(bytes), total),
                         style = AppType.caption,
                         color = p.inkMuted,
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = "留 ${LogDb.MAX_AGE_DAYS} 天",
+                        text = stringResource(R.string.log_keep_days, LogDb.MAX_AGE_DAYS),
                         style = AppType.caption,
                         color = p.inkMuted,
                     )
@@ -150,13 +166,13 @@ fun LogScreen(
                         keyword = it
                         limit = PAGE_SIZE
                     },
-                    placeholder = "搜索 tag 或日志内容",
+                    placeholder = stringResource(R.string.log_search_placeholder),
                     imeAction = ImeAction.Search,
                 )
             }
             Spacer(Modifier.height(AppSpace.s))
             SegmentedControl(
-                options = LEVEL_LABELS,
+                options = levelLabels,
                 selectedIndex = levelIndex,
                 onSelect = {
                     levelIndex = it
@@ -165,7 +181,7 @@ fun LogScreen(
             )
 
             SectionLabel(
-                text = "日志",
+                text = stringResource(R.string.log_section),
                 trailing = if (total > entries.size) "${entries.size} / $total" else null,
             )
 
@@ -177,10 +193,11 @@ fun LogScreen(
                     ) {
                         Text(
                             text = when {
-                                !enabled -> "开发者日志未开启"
-                                keyword.isNotBlank() -> "没有匹配「$keyword」的日志"
-                                levelIndex > 0 -> "该级别下还没有日志"
-                                else -> "等待日志…触发一次动作后会自动记录"
+                                !enabled -> stringResource(R.string.log_empty_disabled)
+                                keyword.isNotBlank() ->
+                                    stringResource(R.string.log_empty_keyword, keyword)
+                                levelIndex > 0 -> stringResource(R.string.log_empty_level)
+                                else -> stringResource(R.string.log_empty_wait)
                             },
                             style = AppType.note,
                             color = p.inkMuted,
@@ -207,7 +224,10 @@ fun LogScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        text = "加载更多（还有 ${total - entries.size} 条）",
+                                        text = stringResource(
+                                            R.string.log_load_more,
+                                            total - entries.size,
+                                        ),
                                         style = AppType.note,
                                         color = p.ink,
                                     )
@@ -223,9 +243,9 @@ fun LogScreen(
 
     ConfirmDialog(
         visible = confirmClear,
-        title = "清空运行日志？",
-        message = "本机保存的 $total 条日志会被删除，无法恢复。排障前建议先复制或分享。",
-        confirmLabel = "清空",
+        title = stringResource(R.string.log_clear_title),
+        message = stringResource(R.string.log_clear_message, total),
+        confirmLabel = stringResource(R.string.common_clear),
         destructive = true,
         onConfirm = {
             confirmClear = false

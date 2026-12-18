@@ -3,7 +3,6 @@ package com.skipflow.app.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
-import com.skipflow.app.AppSettings
 import com.skipflow.app.DevLog
 
 /**
@@ -164,7 +163,7 @@ class AutoPlayAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(syncTicker)
-        detector?.stopWatchdog()
+        detector?.release()
         detector = null
         // 只在"被销毁的正是当前实例"时才清状态：系统重新绑定时可能先建新实例再销毁旧实例，
         // 无条件清空会让 UI 一直停在"等待服务连接"。
@@ -182,6 +181,4 @@ class AutoPlayAccessibilityService : AccessibilityService() {
         detector?.scanOnce(callback) ?: callback("无障碍服务尚未就绪")
     }
 
-    /** 引擎是否应当运行：只看无障碍模式，动作开关归规则包管。 */
-    fun hasAnyFeatureEnabled(): Boolean = AppSettings.isA11yMode(this)
 }

@@ -23,3 +23,4 @@ dependencyResolutionManagement {
 rootProject.name = "skipflow"
 include(":app")
 include(":capture")
+include(":core:rules")

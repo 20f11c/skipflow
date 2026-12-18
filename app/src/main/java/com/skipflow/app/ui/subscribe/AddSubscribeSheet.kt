@@ -17,9 +17,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.skipflow.app.R
 import com.skipflow.app.ui.kit.Field
 import com.skipflow.app.ui.kit.PrimaryButton
 import com.skipflow.app.ui.kit.SecondaryButton
@@ -54,7 +56,11 @@ fun AddSubscriptionSheet(
     }
     Sheet(
         visible = visible,
-        title = if (isEdit) "编辑订阅" else "添加订阅",
+        title = if (isEdit) {
+            stringResource(R.string.add_title_edit)
+        } else {
+            stringResource(R.string.add_title_add)
+        },
         onDismiss = onCancel,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -62,10 +68,10 @@ fun AddSubscriptionSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = "规则包地址", style = AppType.caption, color = p.inkMuted)
+                Text(text = stringResource(R.string.add_label_url), style = AppType.caption, color = p.inkMuted)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "从剪贴板粘贴",
+                    text = stringResource(R.string.add_paste),
                     style = AppType.caption.copy(fontWeight = FontWeight.Medium),
                     color = p.ink,
                     modifier = Modifier
@@ -89,21 +95,24 @@ fun AddSubscriptionSheet(
             }
             Spacer(Modifier.height(AppSpace.m))
             Text(
-                text = "地址要 https:// 开头，返回内容是 JSON。地址一般由规则作者提供；" +
-                    "官方源已内置，删掉了也能在订阅页恢复。",
+                text = stringResource(R.string.add_hint),
                 style = AppType.caption,
                 color = p.inkSoft,
             )
             Spacer(Modifier.height(AppSpace.xl))
             Row(modifier = Modifier.fillMaxWidth()) {
                 SecondaryButton(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     onClick = onCancel,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(AppSpace.m))
                 PrimaryButton(
-                    text = if (isEdit) "保存" else "添加",
+                    text = if (isEdit) {
+                        stringResource(R.string.common_save)
+                    } else {
+                        stringResource(R.string.common_add)
+                    },
                     onClick = onConfirm,
                     modifier = Modifier.weight(1f),
                     enabled = url.isNotBlank(),

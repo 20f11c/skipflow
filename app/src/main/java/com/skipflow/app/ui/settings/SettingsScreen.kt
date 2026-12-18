@@ -1,17 +1,28 @@
 package com.skipflow.app.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Brightness4
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,38 +32,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.skipflow.app.ui.kit.Card
+import com.skipflow.app.R
+import com.skipflow.app.ui.kit.BrandMark
+import com.skipflow.app.ui.kit.Chevron
 import com.skipflow.app.ui.kit.ConfirmDialog
-import com.skipflow.app.ui.kit.Divider
-import com.skipflow.app.ui.kit.Footnote
-import com.skipflow.app.ui.kit.ListRow
-import com.skipflow.app.ui.kit.Screen
-import com.skipflow.app.ui.kit.SectionLabel
-import com.skipflow.app.ui.kit.SwitchRow
-import com.skipflow.app.ui.kit.Tone
-import com.skipflow.app.ui.kit.rememberTapFeedback
-import com.skipflow.app.ui.kit.SegmentedControl
+import com.skipflow.app.ui.kit.Pill
+import com.skipflow.app.ui.kit.V3Card
+import com.skipflow.app.ui.kit.V3Container
+import com.skipflow.app.ui.kit.V3Footnote
+import com.skipflow.app.ui.theme.AppShape
 import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppType
 import com.skipflow.app.ui.theme.LocalPalette
 import com.skipflow.app.ui.theme.ThemeMode
 import com.skipflow.app.util.relativeTime
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material.icons.outlined.Brightness4
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 
 /** 设置页「已适配应用」一行的数据，来自规则包。 */
 data class AdaptedApp(
@@ -65,15 +65,8 @@ data class AdaptedApp(
 )
 
 /**
- * 设置页只放"偏好"与"诊断入口"。
- *
- * 权限与运行状态一律在首页（单一真相源）；规则更新策略在每个订阅的详情页。
- * 这里出现这三类内容都是重复。
- *
- * 「外观」分组提供三态：跟随系统 / 深色 / 浅色。
- * 上一版做过三段控件但又撤掉，因为选了深色时状态栏图标还是黑的 ——
- * 根因是 enableEdgeToEdge() 没传 SystemBarStyle，现在已在 MainActivity 里
- * 随主题显式指定，这个问题已解决。
+ * 设置页：v3 Bento 风格。
+ * 外观分段 + 2×2 功能磁贴 + 可展开的关于卡片，移除类动作降级为文字行。
  */
 @Composable
 fun SettingsScreen(
@@ -93,160 +86,255 @@ fun SettingsScreen(
     onResetDefaults: () -> Unit,
     bottomInset: Dp,
 ) {
-    val feedback = rememberTapFeedback()
     val p = LocalPalette.current
     var confirmReset by remember { mutableStateOf(false) }
     var appsExpanded by remember { mutableStateOf(false) }
+    var aboutExpanded by remember { mutableStateOf(true) }
 
-    Screen(title = "设置", bottomInset = bottomInset) {
-        // 设计稿：三张可视化主题卡片（不是分段控件）。
-        // 卡片能同时显示图标、名称、描述和选中勾，信息量比分段控件大得多，
-        // 也让用户在点击前就知道每个选项是什么意思。
-        SectionLabel("外观设置")
-        Card {
-            Column(modifier = Modifier.padding(AppSpace.l)) {
+    V3Container(bottomInset = bottomInset) {
+        // 页头
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.settings_title), style = AppType.display, color = p.ink)
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "选择 SkipFlow 的界面主题",
+                    stringResource(R.string.settings_subtitle),
                     style = AppType.caption,
                     color = p.inkMuted,
                 )
-                Spacer(Modifier.height(AppSpace.m))
-                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.s)) {
-                    ThemeCard(
-                        modifier = Modifier.weight(1f),
+            }
+            Pill(text = "v$versionName")
+        }
+
+        // 外观
+        V3Card {
+            Column(Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.settings_appearance), style = AppType.row, color = p.ink)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        stringResource(R.string.settings_appearance_hint),
+                        style = AppType.caption,
+                        color = p.inkMuted,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(p.sunken)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ThemeSegment(
+                        label = stringResource(R.string.theme_system),
                         icon = Icons.Outlined.Brightness4,
-                        title = "跟随系统",
-                        subtitle = "自动切换",
                         selected = themeMode == ThemeMode.SYSTEM,
-                        onClick = { feedback.tap(); onThemeModeChange(ThemeMode.SYSTEM) },
-                    )
-                    ThemeCard(
+                        onClick = { onThemeModeChange(ThemeMode.SYSTEM) },
                         modifier = Modifier.weight(1f),
-                        icon = Icons.Outlined.DarkMode,
-                        title = "深色",
-                        subtitle = "推荐",
-                        selected = themeMode == ThemeMode.DARK,
-                        onClick = { feedback.tap(); onThemeModeChange(ThemeMode.DARK) },
                     )
-                    ThemeCard(
-                        modifier = Modifier.weight(1f),
+                    ThemeSegment(
+                        label = stringResource(R.string.theme_light),
                         icon = Icons.Outlined.LightMode,
-                        title = "浅色",
-                        subtitle = "明亮模式",
                         selected = themeMode == ThemeMode.LIGHT,
-                        onClick = { feedback.tap(); onThemeModeChange(ThemeMode.LIGHT) },
+                        onClick = { onThemeModeChange(ThemeMode.LIGHT) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ThemeSegment(
+                        label = stringResource(R.string.theme_dark),
+                        icon = Icons.Outlined.DarkMode,
+                        selected = themeMode == ThemeMode.DARK,
+                        onClick = { onThemeModeChange(ThemeMode.DARK) },
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
         }
 
-        // —— 运行：方案 §5.5 要求「运行与权限」单独一组 ——
-        SectionLabel("运行")
-        Card {
-            ListRow(
-                title = "无障碍与运行状态",
-                subtitle = "连接、检测结果、节点数",
+        Spacer(Modifier.height(AppSpace.l))
+
+        // 2×2 功能磁贴
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BentoActionTile(
+                title = stringResource(R.string.settings_runtime_title),
+                big = stringResource(R.string.settings_runtime_big),
+                caption = stringResource(R.string.settings_runtime_sub),
+                highlighted = true,
                 onClick = onOpenDiagnostics,
+                modifier = Modifier.weight(1f),
             )
-        }
-
-        // —— 更新：方案要求「应用更新与规则更新入口区分」 ——
-        SectionLabel("更新")
-        Card {
-            ListRow(
-                title = "应用更新",
-                subtitle = "检查 SkipFlow 新版本",
-                value = if (checkingUpdate) "检查中…" else null,
-                onClick = onCheckUpdate,
-            )
-            Divider()
-            ListRow(
-                title = "规则更新",
-                subtitle = "在订阅页检查各规则源",
-                value = "${adaptedApps.size} 个应用",
-                onClick = onOpenRules,
-            )
-        }
-
-        SectionLabel("关于")
-        Card {
-            ListRow(title = "版本", value = versionName, showChevron = false)
-            Divider()
-            // 已适配应用：默认收起，点标题展开。每行 = 应用名 / 规则更新时间 / 项目地址(Star)
-            ListRow(
-                title = "已适配应用",
-                subtitle = if (adaptedApps.isEmpty()) {
-                    "由规则包决定，可在订阅页添加更多"
+            BentoActionTile(
+                title = stringResource(R.string.settings_app_update_title),
+                big = if (checkingUpdate) {
+                    stringResource(R.string.common_checking)
                 } else {
-                    "点击展开 ${adaptedApps.size} 个应用"
+                    "v$versionName"
                 },
-                value = if (adaptedApps.isEmpty()) null else "${adaptedApps.size} 个",
-                showChevron = false,
+                caption = if (checkingUpdate) {
+                    stringResource(R.string.settings_app_update_wait)
+                } else {
+                    stringResource(R.string.settings_app_update_sub)
+                },
+                onClick = onCheckUpdate,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BentoActionTile(
+                title = stringResource(R.string.settings_rules_update_title),
+                big = stringResource(R.string.settings_rules_update_big, adaptedApps.size),
+                caption = stringResource(R.string.settings_rules_update_sub),
+                onClick = onOpenRules,
+                modifier = Modifier.weight(1f),
+            )
+            BentoActionTile(
+                title = stringResource(R.string.settings_adapted_title),
+                big = stringResource(R.string.settings_adapted_big, adaptedApps.size),
+                caption = if (adaptedApps.isEmpty()) {
+                    stringResource(R.string.settings_adapted_sub)
+                } else {
+                    adaptedApps.take(2).joinToString(" · ") { it.label }
+                },
                 onClick = if (adaptedApps.isEmpty()) null else { { appsExpanded = !appsExpanded } },
-                trailing = if (adaptedApps.isEmpty()) null else {
-                    {
-                        Icon(
-                            imageVector = if (appsExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                            contentDescription = if (appsExpanded) "收起" else "展开",
-                            tint = LocalPalette.current.inkSoft,
-                            modifier = Modifier.size(18.dp),
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (appsExpanded && adaptedApps.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            V3Card {
+                Column(Modifier.fillMaxWidth()) {
+                    adaptedApps.forEachIndexed { index, app ->
+                        if (index > 0) SettingsDivider()
+                        AdaptedAppRow(app = app)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(AppSpace.l))
+
+        // 关于（折叠卡片）
+        V3Card {
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) { aboutExpanded = !aboutExpanded }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(AppShape.tileSmall)
+                            .background(p.sunken),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BrandMark(size = 26.dp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.settings_about), style = AppType.row, color = p.ink)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            stringResource(R.string.settings_about_sub),
+                            style = AppType.caption,
+                            color = p.inkMuted,
                         )
                     }
-                },
-            )
-            if (appsExpanded && adaptedApps.isNotEmpty()) {
-                Divider()
-                adaptedApps.forEachIndexed { index, app ->
-                    AdaptedAppRow(app = app)
-                    if (index < adaptedApps.size - 1) Divider()
+                    Text(
+                        text = "v$versionName",
+                        style = AppType.note.copy(fontWeight = FontWeight.Medium),
+                        color = p.inkMuted,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (aboutExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = if (aboutExpanded) {
+                            stringResource(R.string.common_collapse)
+                        } else {
+                            stringResource(R.string.common_expand)
+                        },
+                        tint = p.inkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                if (aboutExpanded) {
+                    SettingsDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_developer),
+                        value = developer,
+                        onClick = onOpenDeveloper,
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_project_url),
+                        subtitle = "github.com/20f11c/skipflow",
+                        value = "Star",
+                        onClick = onOpenRepository,
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_reward),
+                        subtitle = stringResource(R.string.settings_reward_sub),
+                        onClick = onOpenReward,
+                    )
+                    SettingsDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = p.inkMuted,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            stringResource(R.string.settings_local_note),
+                            style = AppType.caption,
+                            color = p.inkMuted,
+                        )
+                    }
+                    SettingsDivider()
+                    SettingsRow(
+                        title = stringResource(R.string.settings_reset),
+                        onClick = { confirmReset = true },
+                        danger = true,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        V3Footnote(stringResource(R.string.settings_footer, versionName))
+                    }
                 }
             }
-            Divider()
-            ListRow(
-                title = "赞赏支持",
-                subtitle = "请作者喝杯咖啡",
-                onClick = onOpenReward,
-            )
-            Divider()
-            ListRow(
-                title = "开发者",
-                value = developer,
-                onClick = onOpenDeveloper,
-            )
-            Divider()
-            ListRow(
-                title = "项目地址",
-                subtitle = "github.com/20f11c/skipflow",
-                showChevron = false,
-                trailing = {
-                    Text(
-                        text = "Star",
-                        style = AppType.row,
-                        color = LocalPalette.current.tint,
-                    )
-                },
-                onClick = onOpenRepository,
-            )
-            Divider()
-            ListRow(
-                title = "恢复默认设置",
-                subtitle = "无障碍模式回到开启状态",
-                titleTone = Tone.Danger,
-                showChevron = false,
-                onClick = {
-                    feedback.strong()
-                    confirmReset = true
-                },
-            )
         }
-        Footnote("权限与运行状态见首页 · 规则更新见订阅详情")
     }
 
     ConfirmDialog(
         visible = confirmReset,
-        title = "恢复默认设置？",
-        message = "无障碍模式会回到开启状态，其他设置不受影响。",
-        confirmLabel = "恢复",
+        title = stringResource(R.string.settings_reset_title),
+        message = stringResource(R.string.settings_reset_message),
+        confirmLabel = stringResource(R.string.settings_reset_confirm),
         destructive = true,
         onConfirm = {
             confirmReset = false
@@ -254,120 +342,4 @@ fun SettingsScreen(
         },
         onDismiss = { confirmReset = false },
     )
-}
-
-/**
- * 「已适配应用」的一行。
- *
- * 左：应用名（规则包包名取到的系统显示名）+ 更新时间（取规则包 fetchedAt，
- * 也就是这条规则最近一次下载时间；"从未"表示内置规则还没拉过更新）。
- * 右：项目地址入口，用 Star 图标 —— 点一下打开规则包 homepage。
- */
-@Composable
-private fun AdaptedAppRow(app: AdaptedApp) {
-    val p = LocalPalette.current
-    val ctx = LocalContext.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = !app.homepage.isNullOrBlank()) {
-                val url = app.homepage ?: return@clickable
-                runCatching {
-                    ctx.startActivity(
-                        android.content.Intent(
-                            android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse(url),
-                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }.onFailure {
-                    android.widget.Toast.makeText(ctx, "打不开浏览器", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
-            .padding(horizontal = AppSpace.l, vertical = AppSpace.m),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = app.label, style = AppType.row, color = p.ink)
-            Spacer(Modifier.height(AppSpace.xs))
-            Text(
-                text = "规则更新于 ${relativeTime(app.updatedAt)}",
-                style = AppType.note,
-                color = p.inkSoft,
-            )
-        }
-        Spacer(Modifier.width(AppSpace.s))
-        Text(
-            text = app.homepage
-                ?.removePrefix("https://")
-                ?.removePrefix("http://")
-                ?: "—",
-            style = AppType.note,
-            color = if (app.homepage.isNullOrBlank()) p.inkMuted else p.tint,
-            maxLines = 1,
-        )
-    }
-}
-
-
-/**
- * 主题选项卡片（设计稿设置页的三张卡）。
- *
- * 与分段控件的区别：卡片能放图标 + 名称 + 描述 + 选中勾，
- * 用户点之前就知道「跟随系统」是自动切换、「深色」是推荐。
- * 选中态同时用**边框 + 勾图标**双重标记，不只靠颜色（方案 §6）。
- */
-@Composable
-private fun ThemeCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val p = LocalPalette.current
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) p.tintSoft else p.sunken)
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) p.tint else p.hairline,
-                shape = RoundedCornerShape(12.dp),
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = AppSpace.m),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(contentAlignment = Alignment.TopEnd) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) p.tintText else p.inkSoft,
-                modifier = Modifier.size(26.dp),
-            )
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = "已选中",
-                    tint = p.tint,
-                    modifier = Modifier.size(12.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(AppSpace.s))
-        Text(
-            text = title,
-            style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
-            color = if (selected) p.tintText else p.ink,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = subtitle,
-            style = AppType.caption.copy(fontSize = 10.sp),
-            color = p.inkMuted,
-            maxLines = 1,
-        )
-    }
 }
