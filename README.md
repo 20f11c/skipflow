@@ -62,7 +62,6 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 | 🛡️ | **七道安全护栏** | 包名闸门、正剧保护、面积阈值、倒计时、限流等写死在引擎里 |
 | 🔄 | **规则可订阅** | 两条官方规则内置；第三方 `https://` JSON 即填即用，失败自动回退缓存 |
 | ⬇️ | **应用内更新** | 实时进度条、可取消、完成自动拉起安装界面 |
-| 🔬 | **无障碍采集器** | 独立 App，点悬浮条抓取广告那一屏的节点树，先标注再找特征 |
 | 📋 | **本机日志** | SQLite 存储，可搜索 / 筛选 / 复制 / 分享 |
 | ☕ | **赞赏支持** | 完全自愿，二维码内置离线可用，不影响任何功能 |
 
@@ -70,7 +69,6 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 
 - **规则引擎**：文本 / viewId / className / 正则 / 稀疏树等多种判据，命中才执行上滑、点击等动作。动作与安全护栏永远在本机代码里，远程规则改不动。
 - **检查与更新分离**：「检查」只报告有新版本、不偷偷覆盖；三条源（jsDelivr / raw / GitHub API）并发拉取、按版本取最新。规则包版本号用日期格式 `YYYY.MM.DD`，同日多次更新追加 `.2`、`.3`。
-- **采集器**（源码 [`capture/`](capture/)）：悬浮条可拖动、长按收起，点击有边框跑圈动画与触感反馈；数据写到 `Download/DSH-Go/capture/`，详见下方章节。
 
 ## 使用
 
@@ -95,19 +93,6 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 | 失败处理 | 沿用上次缓存 → 回退内置规则，界面显示失败原因并可就地重试 |
 
 订阅页每行只显示「名字 + 状态」（生效中 / 已停用 / 更新失败），版本、包名、签名收在详情页的「高级信息」里。规则包版本号用日期格式 `YYYY.MM.DD`，同一天多次更新追加 `.2`、`.3`。实测分析见 [抖音广告特征报告](docs/douyin-feature-report.md)。
-
-## 无障碍数据采集器
-
-写规则的前提是知道「广告那一屏无障碍到底读到什么」。`capture/` 是一个独立 App（包名 `com.skipflow.capture`），只做采集，不参与 SkipFlow 的自动化：
-
-1. 打开采集器，开启无障碍服务，打开「标记悬浮条」（需要「显示在其他应用上层」授权）。
-2. 打开目标应用正常刷，看到广告就点悬浮条上的「标记广告」。
-3. 采集器立刻抓当前前台窗口的整棵节点树（含被标记为「对无障碍不重要」的浮层），连标注一起写到 `Download/DSH-Go/capture/`。采集器当前只负责人工标记广告和保存节点树，不参与主应用的规则自动识别：
-   - `nodes-YYYY-MM-DD.jsonl`：一行一个快照，扁平节点带层级 `d`、类名、viewId、文本、描述、屏幕坐标、可点击/可滚动标记。
-   - `labels-YYYY-MM-DD.jsonl`：一行一条标注，用快照 id 关联。
-   - `miss-YYYY-MM-DD.jsonl`：读不到节点时的诊断（窗口类型、是否活动、根节点子节点数），用来区分「页面真没文案」和「窗口没暴露内容」。
-
-悬浮条点击有边框跑圈动画（抓取中）、成功闪绿 + 两下快震、失败闪红 + 抖动 + 一下长震；可拖动、长按收起。采集数据先标注再找特征，不靠猜关键词。
 
 ## 安全护栏
 
@@ -150,7 +135,6 @@ app/                     Android 客户端（Kotlin + Compose）
   ui/theme/              设计令牌（颜色、字阶、形状、间距）
   ui/kit/                通用组件（Screen/Card/ListRow/Switch/Sheet…）
   updater/               应用内更新：检查 Release、带进度下载、拉起安装
-capture/                 无障碍数据采集器（独立 App，悬浮条标记 + 节点树落盘）
 rules/                   官方规则包（红果、抖音）
 site/                    官网单页（GitHub Pages，纯静态、无构建）
 scripts/release_notes.py 从 CHANGELOG 提取发行说明
@@ -169,14 +153,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 > JDK 25 会让 Kotlin 2.2.0 在 `JavaVersion.parse` 崩溃（`What went wrong: 25.0.3`）。
-> CI 用 JDK 17 + Gradle 8.14.3：推 `main` 构建主应用正式版并发布 `v版本名+versionCode` release；推 `dev` 构建主应用调试包并覆盖滚动 `debug` release。采集器通过独立 workflow 手动编译，不在主应用构建里顺带编译。
+> CI 用 JDK 17 + Gradle 8.14.3：推 `main` 构建主应用正式版并发布 `v版本名+versionCode` release；推 `dev` 构建主应用调试包并覆盖滚动 `debug` release。
 
 ## 开发与调试
 
 ```bash
 adb logcat -s SDA11y:V DramaDetector:V SDRuleEngine:V
-# 采集器（独立 App）单独看：
-adb logcat --pid=$(adb shell pidof com.skipflow.capture)
 ```
 
 - **版本号**：改版本号编辑 `app/build.gradle.kts` 顶部的版本常量，版本显示在 设置 → 版本。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
