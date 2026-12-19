@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "抖音",
   "package": "com.ss.android.ugc.aweme",
-  "version": "2026.12.13.8",
+  "version": "2026.12.19",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "switches": [
@@ -117,6 +117,30 @@
       "anchor": {
         "contains": [
           "购物视频同款"
+        ],
+        "excludeState": "editable",
+        "require": [
+          "首页",
+          "朋友"
+        ],
+        "minNodes": 130,
+        "minPageTextLen": 200
+      },
+      "action": "swipeUp",
+      "confirmMs": 400,
+      "cooldownMs": 2500,
+      "skipGuardrails": true,
+      "switch": "ecommerce",
+      "minAppVersion": "1.0.0",
+      "markAsAd": true
+    },
+    {
+      "id": "dy-search-ad",
+      "note": "搜索推广广告",
+      "type": "pageText",
+      "anchor": {
+        "regex": [
+          "相关搜索\\s+[\\u4e00-\\u9fff]\\s+[\\u4e00-\\u9fff]\\s+[\\u4e00-\\u9fff]\\s+[\\u4e00-\\u9fff]"
         ],
         "excludeState": "editable",
         "require": [
