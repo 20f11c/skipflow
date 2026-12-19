@@ -2,10 +2,26 @@
   "schemaVersion": 1,
   "name": "红果免费短剧",
   "package": "com.phoenix.read",
-  "version": "2026.12.19",
+  "version": "2026.12.20",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "rules": [
+    {
+      "id": "live-room-price-ad",
+      "note": "直播间同价广告",
+      "type": "pageText",
+      "anchor": {
+        "contains": [
+          "直播间同价"
+        ]
+      },
+      "action": "swipeUp",
+      "confirmMs": 400,
+      "cooldownMs": 2500,
+      "skipGuardrails": true,
+      "switch": "adskip",
+      "markAsAd": true
+    },
     {
       "id": "end-card-continue",
       "note": "片尾自动续播",
