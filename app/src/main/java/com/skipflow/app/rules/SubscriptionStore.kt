@@ -18,6 +18,16 @@ object SubscriptionStore {
 
     /** 早期版本官方源的 id；只在读取旧数据时用于迁移。 */
     private const val LEGACY_OFFICIAL_ID = "official"
+    /** 官方源 id -> 当前应使用的地址。 */
+    private val OFFICIAL_PRIMARY_URLS = mapOf(
+        RuleStore.OFFICIAL_ID to RuleStore.OFFICIAL_URL_PRIMARY,
+        RuleStore.OFFICIAL_ID_DOUYIN to RuleStore.DOUYIN_URL_PRIMARY,
+    )
+    /**
+     * 1.1.15/1.1.16 调试包曾短暂迁移到 777.ga，回滚后这些地址已失效。
+     * 读取旧订阅时把官方源修回 jsDelivr，否则用户会一直拿着失效地址。
+     */
+    private const val STALE_OFFICIAL_HOST_PREFIX = "https://skipflow.777.ga/"
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -31,15 +41,20 @@ object SubscriptionStore {
             arr.optJSONObject(i)?.let { obj -> toSubscription(obj)?.let { list += it } }
         }
         // 老版本官方源 id 是 "official"，升级后统一成包名，否则同一条规则会变成两条。
+        // 同时修复曾短暂写入的 777.ga 无效地址。
         val migrated = list.map {
-            if (it.id == LEGACY_OFFICIAL_ID) {
-                it.copy(
+            when {
+                it.id == LEGACY_OFFICIAL_ID -> it.copy(
                     id = RuleStore.OFFICIAL_ID,
                     url = RuleStore.OFFICIAL_URL_PRIMARY,
                     name = "红果免费短剧",
                 )
-            } else {
-                it
+                it.id in OFFICIAL_PRIMARY_URLS && it.url.startsWith(STALE_OFFICIAL_HOST_PREFIX) ->
+                    it.copy(
+                        url = OFFICIAL_PRIMARY_URLS.getValue(it.id),
+                        lastError = null,
+                    )
+                else -> it
             }
         }
         // 数组里有东西但一条都解不出来 = 数据被写坏了，同样退回默认值。
