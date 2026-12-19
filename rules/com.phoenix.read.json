@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "红果免费短剧",
   "package": "com.phoenix.read",
-  "version": "2026.12.17.3",
+  "version": "2026.12.19",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "rules": [
@@ -130,6 +130,22 @@
       "action": "swipeUp",
       "confirmMs": 400,
       "cooldownMs": 2000,
+      "skipGuardrails": true,
+      "switch": "adskip",
+      "markAsAd": true
+    },
+    {
+      "id": "mall-ad-overlay",
+      "note": "商城好物省心选广告",
+      "type": "pageText",
+      "anchor": {
+        "contains": [
+          "商城好物省心选"
+        ]
+      },
+      "action": "swipeUp",
+      "confirmMs": 400,
+      "cooldownMs": 2500,
       "skipGuardrails": true,
       "switch": "adskip",
       "markAsAd": true
