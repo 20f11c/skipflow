@@ -132,13 +132,9 @@ object RuleEvaluator {
     ): Boolean {
         if (spec.maxNodes >= 0 && nodes.size > spec.maxNodes) return false
         if (spec.maxPageTextLen >= 0 && pageText.length > spec.maxPageTextLen) return false
-        if (hasPlaybackControls(pageText)) return false
+        // 复用 core 单源护栏，避免与 RuleGuardrails 各持一份关键词表（Kimi优化方案 阶段C）。
+        if (RuleGuardrails.hasPlaybackControls(pageText)) return false
         return true
-    }
-
-    private fun hasPlaybackControls(text: String): Boolean {
-        if (PLAYBACK_KEYWORDS.any { text.contains(it) }) return true
-        return EPISODE_PATTERN.containsMatchIn(text)
     }
 
     private fun matchAdBadge(
@@ -204,10 +200,5 @@ object RuleEvaluator {
         return area * 10 >= screen * 6
     }
 
-    private val PLAYBACK_KEYWORDS = listOf(
-        "倍速", "选集", "暂停", "播放", "进度条",
-        "弹幕", "评论", "点赞", "收藏", "分享",
-    )
-    private val EPISODE_PATTERN = Regex("第.{1,3}集")
     private const val MAX_REGEX_INPUT_LENGTH = 4096
 }

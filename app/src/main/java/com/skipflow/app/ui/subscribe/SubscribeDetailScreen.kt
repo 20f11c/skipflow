@@ -44,6 +44,7 @@ import com.skipflow.app.R
 import com.skipflow.app.rules.RulePackage
 import com.skipflow.app.rules.RuleSubscription
 import com.skipflow.app.rules.RuleSwitch
+import com.skipflow.app.rules.RuleTrust
 import com.skipflow.app.ui.kit.Chevron
 import com.skipflow.app.ui.kit.CircleIconButton
 import com.skipflow.app.ui.kit.ClickableToggle
@@ -89,9 +90,18 @@ fun SubscriptionDetailScreen(
     bottomInset: Dp,
     pinned: Boolean = false,
     onPinToggle: (() -> Unit)? = null,
+    /** 第三方源目标包是否已本地授权；官方源恒为 true。 */
+    targetGranted: Boolean = true,
+    /** 目标包名（用于授权说明文案）。 */
+    targetPackage: String? = null,
+    /** 用户确认授权目标应用。 */
+    onGrantTarget: (() -> Unit)? = null,
+    /** 用户撤销目标应用授权。 */
+    onRevokeTarget: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     var confirmRemove by remember { mutableStateOf(false) }
+    var confirmGrant by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
 
     val official = sub.url.contains("20f11c/skipflow")
@@ -181,6 +191,34 @@ fun SubscriptionDetailScreen(
             if (version != null) {
                 Spacer(Modifier.width(8.dp))
                 Pill(text = "v$version")
+            }
+        }
+
+        // 第三方源目标包授权：远程规则不能自我授权操作某个 App（Kimi优化方案 §3.1）。
+        if (!official && targetPackage != null) {
+            Spacer(Modifier.height(10.dp))
+            V3Notice(
+                text = if (targetGranted) {
+                    stringResource(R.string.detail_target_granted)
+                } else {
+                    stringResource(R.string.detail_target_grant_desc, targetPackage)
+                },
+                tone = if (targetGranted) Tone.Success else Tone.Danger,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!targetGranted && onGrantTarget != null) {
+                    PrimaryButton(
+                        text = stringResource(R.string.detail_target_grant_action),
+                        onClick = { confirmGrant = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                } else if (targetGranted && onRevokeTarget != null) {
+                    CompactButton(
+                        text = stringResource(R.string.detail_target_grant_revoke),
+                        onClick = { onRevokeTarget() },
+                    )
+                }
             }
         }
 
@@ -400,15 +438,24 @@ fun SubscriptionDetailScreen(
                             ?: stringResource(R.string.detail_not_limited),
                         onClick = null,
                     )
-                    if (pkg?.signed == true || sub.signed) {
-                        RowDivider()
-                        DetailRow(
-                            title = stringResource(R.string.detail_source_signature),
-                            value = stringResource(R.string.detail_official_signature),
-                            valueColor = p.success,
-                            onClick = null,
-                        )
-                    }
+                    // 信任状态三态：已验证官方 / 未签名第三方 / 验证失败。
+                    // 任何第三方源都不能靠一个 signature 字段显示绿色「官方签名」（Kimi优化方案 §3.1）。
+                    val trust = pkg?.trust ?: sub.trust
+                    RowDivider()
+                    DetailRow(
+                        title = stringResource(R.string.detail_source_signature),
+                        value = when (trust) {
+                            RuleTrust.VERIFIED_OFFICIAL -> stringResource(R.string.detail_official_signature)
+                            RuleTrust.INVALID -> stringResource(R.string.detail_signature_invalid)
+                            else -> stringResource(R.string.detail_signature_unverified)
+                        },
+                        valueColor = when (trust) {
+                            RuleTrust.VERIFIED_OFFICIAL -> p.success
+                            RuleTrust.INVALID -> p.danger
+                            else -> p.inkSoft
+                        },
+                        onClick = null,
+                    )
                 }
                 RowDivider()
                 DetailRow(
@@ -484,6 +531,21 @@ fun SubscriptionDetailScreen(
             onRemove()
         },
         onDismiss = { confirmRemove = false },
+    )
+
+    ConfirmDialog(
+        visible = confirmGrant,
+        title = stringResource(R.string.detail_target_grant_title),
+        message = stringResource(
+            R.string.detail_target_grant_desc,
+            targetPackage ?: "",
+        ),
+        confirmLabel = stringResource(R.string.detail_target_grant_action),
+        onConfirm = {
+            confirmGrant = false
+            onGrantTarget?.invoke()
+        },
+        onDismiss = { confirmGrant = false },
     )
 }
 

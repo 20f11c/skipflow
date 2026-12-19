@@ -1,6 +1,7 @@
 package com.skipflow.app.rules
 
 import android.content.Context
+import com.skipflow.app.BuildConfig
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +52,17 @@ object RuleStore {
     fun builtIn(ctx: Context, subId: String = OFFICIAL_ID): RulePackage? = runCatching {
         if (subId !in OFFICIAL_IDS) return null
         val raw = ctx.assets.open("rules/$subId.json").bufferedReader().use { it.readText() }
-        RuleParser.parse(raw)
+        // 内置规则必须验签通过；签名文件随 APK 一起发布，防篡改（Kimi优化方案 §3.1）。
+        val sig = runCatching {
+            ctx.assets.open("rules/$subId.json.sig").bufferedReader().use { it.readText() }
+        }.getOrNull()
+        val trust = if (sig != null && RuleSignature.verifyOfficial(raw, sig)) {
+            RuleTrust.VERIFIED_OFFICIAL
+        } else {
+            // 内置包验签失败属于严重异常（APK 被篡改或发布流程漏签），拒收。
+            return null
+        }
+        RuleParser.parse(raw, trust = trust)
     }.getOrNull()
 
     /**
@@ -70,8 +81,8 @@ object RuleStore {
     suspend fun checkOnly(ctx: Context, sub: RuleSubscription): Result<RemoteVersion> = runCatching {
         val store = cache(ctx)
         val cachedVersion = runCatching { store.cached(sub.id)?.version }.getOrNull()
-        val results = fetchCandidates(sub.url)
-        if (results.isEmpty()) throw IOException("三个源都失败或超时")
+        val results = fetchCandidates(sub.url, sub.id in OFFICIAL_IDS)
+        if (results.isEmpty()) throw IOException("没有可用源（官方源签名验证失败或全部超时）")
 
         val best = results.reduce { a, b ->
             if (Version.compare(b.version, a.version) > 0) b else a
@@ -95,42 +106,74 @@ object RuleStore {
         val cachedVersion = runCatching { store.cached(sub.id)?.version }.getOrNull()
 
         // 三条源并发拉取：jsDelivr / raw.githubusercontent / GitHub API。
-        // 每个源独立计时，超时的那条直接丢弃；全部返回后按版本号取最新 ——
-        // jsDelivr 缓存命中时也返回 200 + 旧内容，所以必须比版本号。
-        val results = fetchCandidates(sub.url)
-        if (results.isEmpty()) throw IOException("三个源都失败或超时")
+        // 官方源额外下载 .sig 验签，验签失败的源直接丢弃（Kimi优化方案 §3.1）。
+        val results = fetchCandidates(sub.url, sub.id in OFFICIAL_IDS)
+        if (results.isEmpty()) throw IOException("没有可用源（官方源签名验证失败或全部超时）")
 
         // 版本最新优先；版本相同时保留靠前的源（candidateUrls 已按优先级排序）
         val best = results.reduce { a, b ->
             if (Version.compare(b.version, a.version) > 0) b else a
         }
         val text = best.text
-        val parsed = RuleParser.parse(text)
+        val parsed = RuleParser.parse(text, trust = best.trust)
             ?: throw IOException("规则包不合法：schemaVersion、必填字段或规则数超限")
+        // minAppVersion 不满足时明确失败，让 UI 显示原因；不要等编译期静默跳过整包（Kimi优化方案 C4）。
+        if (!Version.atLeast(BuildConfig.VERSION_NAME, parsed.minAppVersion)) {
+            throw IOException("规则包需要 App 版本 ≥ ${parsed.minAppVersion}")
+        }
         val now = System.currentTimeMillis()
-        // 落盘：只有不比缓存旧才覆盖，避免用旧内容把好缓存冲掉
+        // 落盘：只有不比缓存旧才覆盖，避免用旧内容把好缓存冲掉。
+        // 写失败必须让调用方知道：更新没有真正持久化，不能报「更新成功」（Kimi优化方案 §3.5）。
         if (cachedVersion == null || Version.compare(parsed.version, cachedVersion) >= 0) {
-            runCatching { store.write(sub.id, text, now) }
+            try {
+                store.write(sub.id, text, now, trust = best.trust)
+            } catch (e: java.io.IOException) {
+                throw IOException("规则已下载但缓存写入失败：${e.message ?: "未知错误"}")
+            }
         }
         parsed.copy(fetchedAt = now)
     }
 
-    /** 某个源成功返回的一份内容。 */
-    private data class SourceHit(val text: String, val version: String)
+    /** 某个源成功返回的一份内容及其信任状态。 */
+    private data class SourceHit(val text: String, val version: String, val trust: RuleTrust)
 
-    /** 并发拉取全部候选源，按源吞掉失败。 */
-    private suspend fun fetchCandidates(url: String): List<SourceHit> =
+    /**
+     * 并发拉取全部候选源，按源吞掉失败。
+     * [isOfficial] = true 时，每个源必须附 .sig 且验签通过，否则该源被丢弃。
+     */
+    private suspend fun fetchCandidates(url: String, isOfficial: Boolean): List<SourceHit> =
         coroutineScope {
             RuleFetcher.candidateUrls(url)
                 .map { candidate ->
                     async(Dispatchers.IO) {
                         runCatching {
+                            // 先拿原始下载字节：验签必须针对原始内容，不能先经 apiText 转换，
+                            // 否则规则包里出现 "content" 字样会被误当 GitHub API 响应解码（Kimi优化方案 阶段C）。
                             val body = RuleFetcher.download(
                                 candidate,
                                 timeoutMs = RuleFetcher.SOURCE_TIMEOUT_MS,
                             )
-                            val text = RuleFetcher.apiText(body)
-                            RuleParser.parse(text)?.let { SourceHit(text, it.version) }
+                            val isApi = RuleFetcher.isApiSource(candidate)
+                            // 只有 GitHub API 源需要 base64 解码；镜像/原始源直接用原文。
+                            val text = if (isApi) RuleFetcher.apiText(body) else body
+
+                            val trust = if (isOfficial) {
+                                // 官方源强制验签：API 源无 sidecar 直接跳过；镜像源下载 .sig 并验原始字节。
+                                if (isApi) return@runCatching null
+                                val sig = RuleFetcher.download(
+                                    "$candidate.sig",
+                                    timeoutMs = RuleFetcher.SOURCE_TIMEOUT_MS,
+                                )
+                                if (!RuleSignature.verifyOfficial(body, sig)) {
+                                    return@runCatching null
+                                }
+                                RuleTrust.VERIFIED_OFFICIAL
+                            } else {
+                                RuleTrust.UNVERIFIED
+                            }
+                            RuleParser.parse(text, trust = trust)?.let {
+                                SourceHit(text, it.version, trust)
+                            }
                         }.getOrNull()
                     }
                 }

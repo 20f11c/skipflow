@@ -13,3 +13,5 @@
 *.aab  binary
 *.keystore binary
 *.jks  binary
+# 规则包签名：验签基于原始字节，必须禁止任何换行符转换/diff/merge 损坏。
+*.sig  binary

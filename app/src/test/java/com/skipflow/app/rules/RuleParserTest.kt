@@ -125,12 +125,18 @@ class RuleParserTest {
         assertNull(RuleParser.parse("""{"schemaVersion":1,"name":"n","package":"p","rules":[]}"""))
         assertNull(RuleParser.parse("""{"schemaVersion":1,"name":"n","package":"p","version":"1"}"""))
         assertNull(RuleParser.parse(packageJson((1..201).joinToString(",") { rule("r$it") })))
+        // 通配包名 / 多包名整包拒收：远程规则不得声明操作任意 App（Kimi优化方案 §3.1）。
+        assertNull(RuleParser.parse("""{"schemaVersion":1,"name":"n","package":"*","version":"1","rules":[${rule("r")}]}"""))
+        assertNull(RuleParser.parse("""{"schemaVersion":1,"name":"n","package":"a,b","version":"1","rules":[${rule("r")}]}"""))
     }
 
     @Test
-    fun signedFlagReflectsSignaturePresence() {
+    fun signedFlagReflectsVerifiedTrustNotSignatureField() {
+        // 新语义（Kimi优化方案 §3.1）：任意 signature 字段不再自动等于「已签名」，
+        // 只有调用方验签后显式传入 VERIFIED_OFFICIAL 才算已签名。
         val withSig = packageJson(rule("r")).dropLast(1) + ""","signature":"abc"}"""
-        assertTrue(RuleParser.parse(withSig)!!.signed)
+        assertTrue(!RuleParser.parse(withSig)!!.signed)
+        assertTrue(RuleParser.parse(withSig, trust = RuleTrust.VERIFIED_OFFICIAL)!!.signed)
         assertTrue(!RuleParser.parse(packageJson(rule("r")))!!.signed)
     }
 

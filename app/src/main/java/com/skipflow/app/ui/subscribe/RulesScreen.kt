@@ -154,6 +154,8 @@ private fun RuleEditor(
                     value = anyText,
                     onValueChange = { anyText = it },
                     placeholder = stringResource(R.string.rules_placeholder_unchanged),
+                    singleLine = false,
+                    minHeight = 100.dp,
                 )
                 Spacer(Modifier.height(AppSpace.m))
                 Text(text = stringResource(R.string.rules_field_regex_label), style = AppType.caption, color = p.inkMuted)
@@ -162,6 +164,8 @@ private fun RuleEditor(
                     value = regexText,
                     onValueChange = { regexText = it },
                     placeholder = stringResource(R.string.rules_placeholder_unchanged),
+                    singleLine = false,
+                    minHeight = 100.dp,
                 )
                 Spacer(Modifier.height(AppSpace.m))
                 Row(modifier = Modifier.fillMaxWidth()) {

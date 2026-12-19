@@ -1,6 +1,7 @@
 package com.skipflow.app.rules
 
 import android.content.Context
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
@@ -202,6 +203,8 @@ object RuleEngine {
     /**
      * 用订阅规则匹配一次动作。返回 null 表示「规则包没命中」或「被护栏拦下」，
      * 调用方应当继续用内置规则兜底。
+     *
+     * 线程契约：必须在无障碍主线程调用（确认/冷却/限流状态非线程安全，debug 下会断言）。
      */
     fun match(
         ctx: Context,
@@ -211,6 +214,13 @@ object RuleEngine {
         frameH: Int,
         fgPkg: String,
     ): DramaAction? {
+        // 确认/冷却/限流状态是非线程安全的裸 HashMap；debug 下断言主线程契约，
+        // 防止未来误从其它线程调用导致状态竞争（Kimi优化方案 §8.12）。
+        if (BuildConfig.DEBUG) {
+            check(Looper.myLooper() == Looper.getMainLooper()) {
+                "RuleEngine.match 必须在主线程调用"
+            }
+        }
         matchedInScan.clear()
         evaluatedInScan.clear()
         pendingConfirmWait = 0L
@@ -234,6 +244,9 @@ object RuleEngine {
 
             for (rule in rules) {
                 val spec = rule.spec
+                // 确认计时键必须跨订阅隔离：两个订阅都用 sparse-fallback 这类同名 id 时，
+                // 裸 spec.id 会让确认状态互相干扰。复用 cooldownKey（subId:ruleId）。
+                val stateKey = rule.cooldownKey
 
                 // 开关 0：实时判断规则开关。必须在匹配时读，不能放编译阶段 ——
                 // 编译结果会缓存，放那里会让「切换开关」延迟到重新编译才生效。
@@ -243,7 +256,7 @@ object RuleEngine {
                         RuleSwitchStore.isOn(ctx, key, switchDefaults[key] ?: true)
                     }
                     if (!on) {
-                        confirmTracker.clear(spec.id)
+                        confirmTracker.clear(stateKey)
                         continue
                     }
                 }
@@ -253,34 +266,34 @@ object RuleEngine {
                 if (listing && !spec.skipGuardrails) {
                     // 被通用护栏拦下 = 本轮条件不成立，确认计时必须清零，
                     // 不能把护栏期间的时间累计成“已确认”。
-                    confirmTracker.clear(spec.id)
+                    confirmTracker.clear(stateKey)
                     continue
                 }
 
                 // 护栏 2：正剧保护。只有 immediate 的规则（片尾）能越过它
                 // 抖音侧边必有「评论/收藏/分享」，同样按 skipGuardrails 跳过
                 if (hasControls && !spec.immediate && !spec.skipGuardrails) {
-                    confirmTracker.clear(spec.id)
+                    confirmTracker.clear(stateKey)
                     continue
                 }
 
                 // 护栏 3：倒计时窗口内不滑动（点击「跳过」仍然允许）
                 if (countdown != null && spec.action.startsWith("swipe")) {
-                    confirmTracker.clear(spec.id)
+                    confirmTracker.clear(stateKey)
                     continue
                 }
 
                 // 护栏 4：横屏只允许点击跳过按钮，不做任何滑动
                 if (landscape && spec.action.startsWith("swipe")) {
-                    confirmTracker.clear(spec.id)
+                    confirmTracker.clear(stateKey)
                     continue
                 }
 
-                evaluatedInScan += spec.id
+                evaluatedInScan += stateKey
                 val hit = evaluate(
                     spec, rule.regexes, wrappedNodes, pageText, frameW, frameH,
                 ) ?: continue
-                matchedInScan += spec.id
+                matchedInScan += stateKey
                 // 记下第一次判据命中的时刻，供检测器算响应耗时
                 if (firstHitAt == 0L) firstHitAt = SystemClock.uptimeMillis()
 
@@ -288,7 +301,7 @@ object RuleEngine {
                 // 不重新进入 confirm 等待，也不让更低优先级规则趁冷却期命中。
                 val ruleKey = rule.cooldownKey
                 if (!ruleCooldown.isReady(ruleKey, spec.cooldownMs)) {
-                    confirmTracker.clear(spec.id)
+                    confirmTracker.clear(stateKey)
                     pendingConfirmWait = 0L
                     pendingConfirmPackage = null
                     lastMatchSuppressedRuleId = spec.id
@@ -300,7 +313,7 @@ object RuleEngine {
                 // 用来吃掉「广告→正剧」那种只闪 400ms 的过渡帧。
                 // 稀疏树除外：检测器那边已经有一份 800ms 确认，重复计时会变 1.6s。
                 if (spec.confirmMs > 0 && spec.id != "sparse-fallback") {
-                    val remain = confirmTracker.check(spec.id, spec.confirmMs)
+                    val remain = confirmTracker.check(stateKey, spec.confirmMs)
                     if (remain > 0L) {
                         // 记下还要等多久，让检测器安排一次精准重扫。
                         lastPendingRuleId = spec.id
@@ -438,6 +451,12 @@ object RuleEngine {
                     ?: (if (sub.id in RuleStore.OFFICIAL_IDS) RuleStore.builtIn(ctx, sub.id) else null)
                     ?: continue
                 if (!versionAtLeast(pkg.minAppVersion)) continue
+                // 本地包名授权：远程规则不能自我授权操作某个 App。
+                // 未授权的包名在编译期整条丢弃，第三方源无法靠规则内容越过（Kimi优化方案 §3.1）。
+                if (!TargetGrantStore.isAllowed(ctx, sub.id, pkg.packageName, pkg.trust)) {
+                    Log.d(TAG, "订阅 ${sub.id} 目标包 ${pkg.packageName} 未授权，已跳过")
+                    continue
+                }
                 // 套用用户本地编辑过的判据；未改过的规则保持源里的原样
                 val overrides = RuleOverrideStore.load(ctx, sub.id)
                 // 记录开关默认值，供 match 时判断（不参与过滤，只提供默认值）

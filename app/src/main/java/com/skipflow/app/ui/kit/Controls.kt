@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.skipflow.app.ui.theme.AppShape
 import com.skipflow.app.ui.theme.AppSpace
@@ -252,6 +253,11 @@ fun Field(
     imeAction: ImeAction = ImeAction.Done,
     onDone: () -> Unit = {},
     focusRequester: FocusRequester? = null,
+    /** 规则编辑等「每行一个」场景传 false 支持多行（Kimi优化方案 阶段A C2）。 */
+    singleLine: Boolean = true,
+    /** 多行时的最小高度；用 Modifier 实现，避免依赖可能变化的 BasicTextField.minLines 参数。 */
+    minHeight: Dp = 52.dp,
+    keyboardType: KeyboardType = KeyboardType.Uri,
 ) {
     val p = LocalPalette.current
     Box(
@@ -260,7 +266,7 @@ fun Field(
             .clip(AppShape.field)
             .background(p.sunken)
             .then(if (error) Modifier.border(1.dp, p.danger, AppShape.field) else Modifier)
-            .heightIn(min = 52.dp)
+            .heightIn(min = minHeight)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -270,12 +276,12 @@ fun Field(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            singleLine = true,
+            singleLine = singleLine,
             textStyle = AppType.body.copy(color = p.ink),
             cursorBrush = SolidColor(p.tint),
             keyboardOptions = KeyboardOptions(
                 imeAction = imeAction,
-                keyboardType = KeyboardType.Uri,
+                keyboardType = keyboardType,
             ),
             keyboardActions = KeyboardActions(
                 onDone = { onDone() },

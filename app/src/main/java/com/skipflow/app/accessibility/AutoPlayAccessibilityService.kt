@@ -116,13 +116,18 @@ class AutoPlayAccessibilityService : AccessibilityService() {
     /** 兜底轮询：把「当前真正在前台的包名」喂给前台追踪（悬浮日志靠它判显隐）。 */
     private val syncTicker = object : Runnable {
         override fun run() {
-            val pkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
-                ?: lastSeenPackage
-            // 球和菜单本身就是悬浮窗，抢到焦点时 rootInActiveWindow 会报成我们自己的包名；
-            // 轮询里必须忽略它，否则球一出现就把自己判成非目标 App，然后立刻收起 → 疯狂闪烁。
-            // 用户真的切到本 App 时由窗口切换事件负责隐藏，不靠这个轮询。
-            if (pkg != null && pkg != packageName) {
-                KeepAliveService.noteForeground(this@AutoPlayAccessibilityService, pkg)
+            val root = runCatching { rootInActiveWindow }.getOrNull()
+            try {
+                val pkg = root?.packageName?.toString() ?: lastSeenPackage
+                // 球和菜单本身就是悬浮窗，抢到焦点时 rootInActiveWindow 会报成我们自己的包名；
+                // 轮询里必须忽略它，否则球一出现就把自己判成非目标 App，然后立刻收起 → 疯狂闪烁。
+                // 用户真的切到本 App 时由窗口切换事件负责隐藏，不靠这个轮询。
+                if (pkg != null && pkg != packageName) {
+                    KeepAliveService.noteForeground(this@AutoPlayAccessibilityService, pkg)
+                }
+            } finally {
+                // 轮询拿到的 root 句柄必须回收，否则每 2 秒泄漏一个节点句柄（Kimi优化方案 §3.3）。
+                runCatching { root?.recycle() }
             }
             handler.postDelayed(this, 2000L)
         }
@@ -158,6 +163,11 @@ class AutoPlayAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         DevLog.event("a11y", "无障碍服务已断开")
+        // 解绑后必须释放 detector：否则重新绑定时可能同时存在两个 detector 的看门狗回调，
+        // 造成重复扫描与重复动作（Kimi优化方案 §3.3）。重新绑定会走 onServiceConnected 重建。
+        handler.removeCallbacks(syncTicker)
+        detector?.release()
+        detector = null
         return super.onUnbind(intent)
     }
 
@@ -165,6 +175,8 @@ class AutoPlayAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(syncTicker)
         detector?.release()
         detector = null
+        // 关闭无障碍后不再需要常驻前台服务，主动停止，避免残留通知（Kimi优化方案 §3.3）。
+        runCatching { KeepAliveService.stop(this) }
         // 只在"被销毁的正是当前实例"时才清状态：系统重新绑定时可能先建新实例再销毁旧实例，
         // 无条件清空会让 UI 一直停在"等待服务连接"。
         if (instance === this) {

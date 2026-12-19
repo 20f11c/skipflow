@@ -154,6 +154,7 @@ object SubscriptionStore {
         put("ruleCount", s.ruleCount)
         put("minAppVersion", s.minAppVersion ?: JSONObject.NULL)
         put("signed", s.signed)
+        put("trust", s.trust.name)
         put("lastCheckedAt", s.lastCheckedAt)
         put("lastError", s.lastError ?: JSONObject.NULL)
     }
@@ -172,6 +173,11 @@ object SubscriptionStore {
             ruleCount = obj.optInt("ruleCount", 0),
             minAppVersion = obj.textOrNull("minAppVersion"),
             signed = obj.optBoolean("signed", false),
+            trust = obj.optString("trust", "").let { raw ->
+                runCatching { RuleTrust.valueOf(raw) }.getOrNull()
+                    ?: if (obj.optBoolean("signed", false)) RuleTrust.VERIFIED_OFFICIAL
+                    else RuleTrust.UNVERIFIED
+            },
             lastCheckedAt = obj.optLong("lastCheckedAt", 0L),
             lastError = obj.textOrNull("lastError"),
         )

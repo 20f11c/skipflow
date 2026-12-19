@@ -98,7 +98,7 @@ private fun CaptureApp() {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         scope.launch {
             withContext(Dispatchers.IO) {
-                Updater.download(ctx, rel.url) { r ->
+                Updater.download(ctx, rel) { r ->
                     main.post {
                         downloadState = r
                         if (r is Updater.Result.Done) Updater.install(ctx, r.uri)

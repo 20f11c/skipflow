@@ -32,6 +32,10 @@ jobs:
         with:
           gradle-version: '9.9.4'
 
+      # 采集器共用的 core 规则逻辑必须先过测试（护栏、签名、确认状态等）。
+      - name: Run core rule tests
+        run: gradle :core:rules:test --no-daemon --stacktrace
+
       - name: Decode capture keystore
         run: |
           if [ -z "$CAPTURE_KEYSTORE_B64" ]; then
@@ -52,8 +56,10 @@ jobs:
 
       - name: Verify capture signing certificate
         run: |
+          set -euo pipefail
           BT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" verify --print-certs capture/build/outputs/apk/debug/*.apk | head -12
+          # 不用 `| head`，避免吞掉验证失败退出码（方案 D2）。
+          "$BT/apksigner" verify --print-certs capture/build/outputs/apk/debug/*.apk
 
       - uses: actions/upload-artifact@v4
         with:

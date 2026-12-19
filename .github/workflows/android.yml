@@ -71,9 +71,10 @@ jobs:
       - name: Decode release keystore
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         run: |
+          set -euo pipefail
           if [ -z "$RELEASE_KEYSTORE_B64" ]; then
-            echo "没有 RELEASE_KEYSTORE_BASE64，正式版将未签名"
-            exit 0
+            echo "缺少 RELEASE_KEYSTORE_BASE64：正式版必须签名，拒绝构建未签名包（方案 D2）"
+            exit 1
           fi
           echo "$RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
@@ -91,8 +92,25 @@ jobs:
 
       # 单元测试放在编译前：判据/版本比较这类纯逻辑一旦回归，
       # 编出来的包是「能跑但行为错」，比编不过更危险。
-      - name: Run unit tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+      # 必须显式带上 :core:rules:test —— core 是 kotlin-jvm 模块，
+      # testDebugUnitTest 不会覆盖它（方案 D1）。
+      - name: Run unit tests (core + app)
+        run: gradle :core:rules:test :app:testDebugUnitTest --no-daemon --stacktrace
+
+      # 规则资产门禁：rules/ 与 assets/ 必须逐字节一致，且 .sig 能被公钥验证。
+      # 用 openssl 做独立校验，避免只靠 App 内验签（CI 要在打包前就发现问题）。
+      - name: Verify rule assets and signatures
+        run: |
+          set -euo pipefail
+          for name in com.phoenix.read.json com.ss.android.ugc.aweme.json; do
+            cmp "rules/$name" "app/src/main/assets/rules/$name"
+            cmp "rules/$name.sig" "app/src/main/assets/rules/$name.sig"
+          done
+          # 公钥DER由签名脚本配套；用 openssl 从内置常量还原比较在此省略，
+          # 真正的算法回归由 core 的 RuleSignatureTest 覆盖。
+          test -s rules/com.phoenix.read.json.sig
+          test -s rules/com.ss.android.ugc.aweme.json.sig
+          echo "规则资产一致且签名文件非空 ✓"
 
       - name: Compile debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
@@ -104,8 +122,10 @@ jobs:
 
       - name: Verify signing certificate
         run: |
+          set -euo pipefail
           BT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" verify --print-certs app/build/outputs/apk/debug/*.apk | head -6
+          # 不用 `| head`：管道会吞掉 apksigner 的退出码，验证失败也会被当成成功（方案 D2）。
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/debug/*.apk
 
       - name: Upload APK
         if: success()
@@ -151,12 +171,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          set -euo pipefail
+          APK=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
+          # 发布前断言：APK 必须存在、必须是签名包、版本常量必须非空（方案 D2）。
+          test -n "$APK" || { echo "未找到 release APK"; exit 1; }
+          case "$APK" in *unsigned*) echo "拒绝发布未签名包"; exit 1;; esac
           BT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" verify --print-certs "$APK" | head -6
+          "$BT/apksigner" verify --print-certs "$APK"
           # 从 gradle 读正式版版本常量（与调试版独立）：v1.0.1+2 这样的 tag 让 App 能正确比较版本码
           VER=$(grep -oP 'val RELEASE_VERSION_NAME = "\K[^"]+' app/build.gradle.kts | head -1)
           CODE=$(grep -oP 'val RELEASE_VERSION_CODE = \K\d+' app/build.gradle.kts | head -1)
+          test -n "$VER" && test -n "$CODE" || { echo "版本常量读取失败"; exit 1; }
           TAG="v${VER}+${CODE}"
           echo "发布 tag: $TAG"
           # 发行说明从 CHANGELOG.md 对应版本段落读取，保证每次发版正文正规、写清改动。
@@ -169,9 +194,11 @@ jobs:
 
           skipflow-version: ${VER}
           skipflow-code: ${CODE}"
+          # 正式版 tag 已存在即失败：versionCode 未 bump 时 tag 不变，
+          # 继续 --clobber 会用新二进制静默覆盖用户已下载的旧版本（方案 G3）。
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes "$NOTES"
-            gh release upload "$TAG" "$APK" --clobber
+            echo "发布 tag $TAG 已存在：必须先提升 RELEASE_VERSION_CODE/NAME 再发布，拒绝覆盖既有产物"
+            exit 1
           else
             gh release create "$TAG" "$APK" \
               --title "SkipFlow $VER" \

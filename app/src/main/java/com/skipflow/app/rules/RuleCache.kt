@@ -17,7 +17,11 @@ internal class RuleCache(
         if (!file.isFile) {
             null
         } else {
-            parse(file.readText())?.copy(fetchedAt = readFetchedAt(subId))
+            val raw = file.readText()
+            val (fetchedAt, trust) = readMeta(subId)
+            parse(raw)?.copy(fetchedAt = fetchedAt, trust = trust,
+                // signed 是 trust 的兼容派生字段
+                signed = trust == RuleTrust.VERIFIED_OFFICIAL)
         }
     }.getOrNull()
 
@@ -32,10 +36,10 @@ internal class RuleCache(
         checksumFile(subId).takeIf { it.exists() }?.readText()?.trim()?.ifBlank { null }
     }.getOrNull()
 
-    fun write(subId: String, raw: String, at: Long) {
+    fun write(subId: String, raw: String, at: Long, trust: RuleTrust = RuleTrust.UNVERIFIED) {
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("缓存目录不可写")
         cacheFile(subId).writeText(raw)
-        metaFile(subId).writeText(at.toString())
+        metaFile(subId).writeText("$at|${trust.name}")
         runCatching { checksumFile(subId).writeText(checksumOf(raw)) }
     }
 
@@ -45,10 +49,16 @@ internal class RuleCache(
 
     private fun checksumFile(subId: String): File = File(dir, safeName(subId) + ".sha")
 
-    private fun readFetchedAt(subId: String): Long = runCatching {
-        val file = metaFile(subId)
-        if (!file.isFile) 0L else file.readText().trim().toLongOrNull() ?: 0L
-    }.getOrDefault(0L)
+    /** 读 meta：兼容旧格式（纯时间戳 = UNVERIFIED）。返回 (fetchedAt, trust)。 */
+    private fun readMeta(subId: String): Pair<Long, RuleTrust> = runCatching {
+        val text = metaFile(subId).takeIf { it.isFile }?.readText()?.trim()
+        if (text.isNullOrBlank()) return@runCatching 0L to RuleTrust.UNVERIFIED
+        val parts = text.split('|', limit = 2)
+        val at = parts[0].toLongOrNull() ?: 0L
+        val trust = parts.getOrNull(1)?.let { runCatching { RuleTrust.valueOf(it) }.getOrNull() }
+            ?: RuleTrust.UNVERIFIED
+        at to trust
+    }.getOrDefault(0L to RuleTrust.UNVERIFIED)
 
     companion object {
         const val CACHE_DIR = "rules"

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -245,13 +248,21 @@ fun ClickableToggle(
     label: String? = null,
 ) {
     val feedback = rememberTapFeedback()
+    val labelModifier = label?.let { Modifier.semantics { contentDescription = it } } ?: Modifier
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Switch) {
-                feedback.tap()
-                onCheckedChange(!checked)
-            }
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = { value ->
+                    feedback.tap()
+                    onCheckedChange(value)
+                },
+            )
+            // label 之前是死参数：用 contentDescription 让 TalkBack 念出开关名称与状态（Kimi优化方案 C3）。
+            .then(labelModifier)
             .padding(horizontal = 4.dp, vertical = 4.dp),
     ) {
         Toggle(checked = checked, enabled = enabled)

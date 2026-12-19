@@ -28,6 +28,10 @@ internal class LandscapeAdProbe(
     @Volatile var at: Long = 0L
         private set
     @Volatile private var inFlight = false
+    /** 发起时刻；系统始终不回调时用于超时复位，避免 inFlight 永久卡死（Kimi优化方案 §3.3）。 */
+    @Volatile private var inFlightSince = 0L
+    /** 关闭标志：close 后到达的旧回调必须丢弃，不得再写状态（Kimi优化方案 §3.3）。 */
+    @Volatile private var closed = false
     private var lastProbeAt = 0L
 
     fun clearFreshness() {
@@ -35,10 +39,17 @@ internal class LandscapeAdProbe(
     }
 
     fun request() {
+        if (closed) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val now = SystemClock.uptimeMillis()
+        // 超时复位：系统可能因权限/资源原因永不回调；超过预算后允许下一次请求重新开始。
+        if (inFlight && now - inFlightSince >= PROBE_TIMEOUT_MS) {
+            inFlight = false
+            Log.w(tag, "截图探测超时复位（${PROBE_TIMEOUT_MS}ms 无回调）")
+        }
         if (inFlight || now - lastProbeAt < PROBE_INTERVAL_MS) return
         inFlight = true
+        inFlightSince = now
         lastProbeAt = now
         try {
             service.takeScreenshot(
@@ -75,19 +86,26 @@ internal class LandscapeAdProbe(
     }
 
     private fun onResult(button: Boolean, text: String) {
+        // close 之后到达的回调一概丢弃，避免已关闭的探测结果污染新会话状态。
+        if (closed) return
         isButton = button
         info = text
         seq++
         at = SystemClock.uptimeMillis()
         inFlight = false
+        inFlightSince = 0L
     }
 
-    /** 服务销毁时关闭执行器；之后不会再有回调线程存活。 */
+    /** 服务销毁时关闭执行器；之后不会再有回调线程存活或写状态。 */
     fun close() {
+        closed = true
+        inFlight = false
         executor.shutdownNow()
     }
 
     companion object {
         const val PROBE_INTERVAL_MS = 1_200L
+        /** 探测超时预算：远大于正常截图耗时，但能在系统"永不回调"时及时自恢复。 */
+        private const val PROBE_TIMEOUT_MS = 8_000L
     }
 }

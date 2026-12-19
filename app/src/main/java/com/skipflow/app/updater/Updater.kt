@@ -10,8 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 /**
@@ -38,6 +40,8 @@ object Updater {
     private const val DEBUG_APK = "https://github.com/$OWNER/$REPO/releases/download/debug/app-debug.apk"
     private const val PREFS = "sd_updater"
     private const val KEY_LAST_CHECK = "last_check_ms"
+    /** Release 页面/正文远小于 1MB；限长读取防止异常响应吃内存（Kimi优化方案 B5）。 */
+    private const val MAX_CHECK_RESPONSE_BYTES = 1024 * 1024
 
     /**
      * 两次**自动**检查之间的最短间隔。
@@ -128,7 +132,7 @@ object Updater {
                     },
                 )
             }
-            val html = conn.inputStream.bufferedReader().use { it.readText() }
+            val html = readLimited(conn.inputStream)
             val incoming = parseBodyVersion(html)
                 ?: Regex("releases/tag/([^\"'?#]+)").find(html)
                     ?.groupValues?.get(1)?.let(::parseVersion)
@@ -170,6 +174,26 @@ object Updater {
         }
     } catch (_: Exception) {
         0
+    }
+
+    /**
+     * 限长读取检查响应：最多 [MAX_CHECK_RESPONSE_BYTES]，超出立即失败，避免异常响应吃满内存。
+     * 用 UTF-8 解码，截断也不会产生半个字符导致崩溃。
+     */
+    private fun readLimited(input: java.io.InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        input.use {
+            while (true) {
+                val n = it.read(buf)
+                if (n < 0) break
+                if (out.size() + n > MAX_CHECK_RESPONSE_BYTES) {
+                    throw IOException("检查响应超过 ${MAX_CHECK_RESPONSE_BYTES / 1024}KB")
+                }
+                out.write(buf, 0, n)
+            }
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
     }
 
     /**
@@ -272,7 +296,7 @@ object Updater {
             // 收尾补一次 100%，避免最后一个百分点因节流没报到
             onResult(DownloadResult.Progress(downloaded, total))
 
-            // 校验：文件大小 + ZIP 结构，任何一个不过就当下载失败
+            // 校验：不只是 ZIP 结构，还要证明"是这个产品、这个版本、这个签名"（Kimi优化方案 §3.2）。
             if (!partFile.exists() || partFile.length() < 100_000L) {
                 onResult(DownloadResult.Failed("文件不完整"))
                 runCatching { partFile.delete() }
@@ -283,6 +307,12 @@ object Updater {
             }.getOrDefault(false)
             if (!valid) {
                 onResult(DownloadResult.Failed("安装包校验失败"))
+                runCatching { partFile.delete() }
+                return@withContext
+            }
+            val identityError = verifyArchiveIdentity(ctx, partFile, release.versionCode)
+            if (identityError != null) {
+                onResult(DownloadResult.Failed(identityError))
                 runCatching { partFile.delete() }
                 return@withContext
             }
@@ -302,6 +332,80 @@ object Updater {
         } finally {
             runCatching { conn?.disconnect() }
         }
+    }
+
+    /**
+     * 校验下载包的产品身份：包名、versionCode、签名证书指纹必须与当前已安装应用一致。
+     * 返回 null 表示通过，否则返回失败原因（Kimi优化方案 §3.2）。
+     *
+     * ZIP 结构可读只证明"是个 apk"，证明不了"是我们的 apk"。签名指纹比对把信任
+     * 从"网络/CDN"降到"本机已装证书"，防止链路被劫持后装入任意包。
+     */
+    private fun verifyArchiveIdentity(ctx: Context, file: File, expectedCode: Int): String? {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            android.content.pm.PackageManager.GET_SIGNATURES
+        }
+        val archiveInfo = try {
+            ctx.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
+        } catch (_: Throwable) {
+            return "无法解析安装包"
+        } ?: return "无法解析安装包"
+
+        // 包名必须是当前产品（正式版 com.skipflow.app / 调试版 com.skipflow.app.debug）
+        if (archiveInfo.packageName != ctx.packageName) {
+            return "安装包包名不匹配"
+        }
+        // 归档 versionCode 必须等于清单声明的目标版本，且高于当前安装版本
+        @Suppress("DEPRECATION")
+        val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.longVersionCode.toInt()
+        } else {
+            archiveInfo.versionCode
+        }
+        if (archiveCode != expectedCode) return "安装包版本不匹配"
+        if (archiveCode <= currentVersionCode(ctx)) return "安装包不是更新版本"
+
+        // 签名证书指纹必须与当前安装版本一致（升级路径兼容）
+        val archiveCerts = signingCertDigests(archiveInfo)
+        val installedCerts = try {
+            @Suppress("DEPRECATION")
+            val installed = ctx.packageManager.getPackageInfo(ctx.packageName, flags)
+            signingCertDigests(installed)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (archiveCerts.isEmpty()) return "安装包缺少签名"
+        if (installedCerts.isEmpty()) return "无法读取当前签名"
+        if (archiveCerts != installedCerts) return "安装包签名与当前版本不一致"
+        return null
+    }
+
+    /** 取签名证书 SHA-256 指纹列表；兼容 API 28 前后两种签名信息结构。 */
+    private fun signingCertDigests(info: android.content.pm.PackageInfo): List<String> {
+        val digests = mutableListOf<String>()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val infoList = info.signingInfo?.apkContentsSigners.orEmpty()
+                infoList.forEach { sig ->
+                    MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                        .joinToString("") { "%02x".format(it) }
+                        .let { digests += it }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures?.forEach { sig ->
+                    MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                        .joinToString("") { "%02x".format(it) }
+                        .let { digests += it }
+                }
+            }
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        return digests.sorted()
     }
 
     /** 把私有目录里的 APK 转成 content:// URI，供系统安装器读取。 */

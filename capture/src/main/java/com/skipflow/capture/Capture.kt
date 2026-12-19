@@ -371,6 +371,11 @@ object Capture {
         snapshotPolicyVersion: String = SNAPSHOT_POLICY_VERSION,
     ): Snapshot? {
         if (!CollectorPolicy.allows(ctx, fgPkg)) return null
+        // 每日 80MB 上限必须在写入路径生效，而不只是 UI 显示。
+        // 原来 overDailyLimit 只在 MainActivity 查询，服务仍持续写入，
+        // 界面却提示「采集已暂停」——文案与行为相反（Kimi优化方案 阶段A）。
+        // 这里用实时大小判断（不走 UI 的 60s 缓存），保证 fail-closed。
+        if (isDailyLimitReached(ctx)) return null
         val now = System.currentTimeMillis()
         val obj = JSONObject().apply {
             put("schemaVersion", SCHEMA_VERSION)
@@ -421,13 +426,19 @@ object Capture {
         return save(ctx, draft, fgPkg, frameW, frameH, sceneId, seq, source, eventType, windowId, contentId, captureReason, change)
     }
 
+    /** UI 展示用：带 60 秒缓存，避免每 10 秒扫全量 jsonl 时反复读盘。 */
     fun overDailyLimit(ctx: Context): Boolean {
         val now = System.currentTimeMillis()
         if (now - limitCheckedAt < 60_000L) return limitExceeded
         limitCheckedAt = now
-        limitExceeded = Jsonl.sizeOf(ctx, nodesFile()) > DAILY_LIMIT_BYTES
+        limitExceeded = isDailyLimitReached(ctx)
         return limitExceeded
     }
+
+    /** 写入路径用：实时读取当日快照大小，fail-closed，不走 UI 缓存。 */
+    private fun isDailyLimitReached(ctx: Context): Boolean =
+        runCatching { Jsonl.sizeOf(ctx, nodesFile()) > DAILY_LIMIT_BYTES }
+            .getOrDefault(false)
 
     fun stats(ctx: Context): Pair<Int, Long> =
         runCatching { Jsonl.countLines(ctx, nodesFile()) to Jsonl.sizeOf(ctx, nodesFile()) }

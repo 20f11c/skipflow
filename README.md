@@ -89,8 +89,11 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 |---|---|
 | 主源 | jsDelivr 镜像 `cdn.jsdelivr.net/gh/20f11c/skipflow@main/rules/<包名>.json`（红果、抖音各一份） |
 | 备源 | GitHub raw（国内多数网络不可达，仅作兜底） |
-| 第三方源 | 任意 `https://` 开头的 JSON，无需签名 |
+| 官方签名 | 官方源附 `.sig` sidecar，App 内置公钥验签；验签失败一律拒收，不回退到未签名内容 |
+| 第三方源 | 任意 `https://` 开头的 JSON，无需签名，但目标包名需在订阅详情中本地授权后才生效 |
 | 失败处理 | 沿用上次缓存 → 回退内置规则，界面显示失败原因并可就地重试 |
+
+官方规则用 ECDSA-P256 对规则包原始字节签名，公钥内置、私钥不入库。更新官方规则的签名流程见 [rules-schema.md](docs/rules-schema.md) §7.5，签名脚本为 `scripts/sign_rules.py`。
 
 订阅页每行只显示「名字 + 状态」（生效中 / 已停用 / 更新失败），版本、包名、签名收在详情页的「高级信息」里。规则包版本号用日期格式 `YYYY.MM.DD`，同一天多次更新追加 `.2`、`.3`。实测分析见 [抖音广告特征报告](docs/douyin-feature-report.md)。
 

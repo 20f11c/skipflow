@@ -13,6 +13,9 @@ import java.util.IdentityHashMap
  */
 internal object AccessibilityTreeReader {
     const val MAX_SCAN_NODES = 400
+    /** 单节点文本上限、整页文本上限：防止长文本页在扫描热路径 GC 抖动（Kimi优化方案 B5）。 */
+    private const val MAX_NODE_TEXT_CHARS = 256
+    private const val MAX_PAGE_TEXT_CHARS = 8192
 
     private val NON_TARGET_PACKAGES = setOf(
         "com.skipflow.app",
@@ -292,8 +295,8 @@ internal object AccessibilityTreeReader {
                 out.add(node)
                 onNode(node)
                 if (pageText != null) {
-                    if (text != null) pageText.append(text).append(' ')
-                    if (desc != null) pageText.append(desc).append(' ')
+                    appendCapped(pageText, text)
+                    appendCapped(pageText, desc)
                 }
             }
             for (i in 0 until node.childCount) {
@@ -303,6 +306,17 @@ internal object AccessibilityTreeReader {
             // root 的回收由外层统一做，避免重复 recycle。
             if (!keep && node !== root) recycleQuietly(node)
         }
+    }
+
+    /**
+     * 限长追加整页文本：单节点截断到 [MAX_NODE_TEXT_CHARS]，总量不超过 [MAX_PAGE_TEXT_CHARS]。
+     * 上限远大于现有规则的所有 pageTextLen 阈值（最大 minPageTextLen=200）与正则输入上限（4096）。
+     */
+    private fun appendCapped(pageText: StringBuilder, value: CharSequence?) {
+        if (value.isNullOrEmpty() || pageText.length >= MAX_PAGE_TEXT_CHARS) return
+        val room = MAX_PAGE_TEXT_CHARS - pageText.length
+        val take = minOf(value.length, MAX_NODE_TEXT_CHARS, room)
+        if (take > 0) pageText.append(value, 0, take).append(' ')
     }
 
     /** 从 [from] 开始按引用查找，避免每次都扫整个列表。 */

@@ -76,13 +76,16 @@ fun RootApp(
     val tab = tabOf(route)
 
     var tick by remember { mutableIntStateOf(0) }
-    var statsTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000)
             tick++
         }
     }
+    // 统计与最近活动用 2 秒节拍刷新：原来 statsTick 声明后从未自增（死状态），
+    // 而 statsRows 等又把每秒的 tick 放进 key，等于每秒查一次 SQLite。
+    // 现在让 statsTick 跟随每两拍变化，既修好「最近活动永不刷新」，又把查询频率降到设计值。
+    val statsTick = tick / 2
     // 系统权限查询（无障碍是否启用、电池优化、通知）走 Binder，开销比读内存大得多。
     // 每秒查一遍毫无必要 —— 这些状态几秒内不会变。单独用 5 秒的慢节拍。
     var slowTick by remember { mutableIntStateOf(0) }
@@ -156,18 +159,17 @@ fun RootApp(
     // 64 = 悬浮 dock 高度，14 = 底部外边距，再留一点呼吸
     val bottomInset = 64.dp + 14.dp + navInset + 8.dp
 
-    val statsRows = remember(tick, statsTick) { StatsStore.rows(ctx) }
+    val statsRows = remember(statsTick) { StatsStore.rows(ctx) }
     // 最近活动 = 最近日志（方案 §5.1 第 5 项）。只取信息级以上，避免被调试日志淹没。
-    // 首页「最近活动」：原来每秒查一次 SQLite。改成跟着 2 秒的 statsTick 走，
-    // 而且只在首页才需要 —— 其它页面白查。
+    // 首页「最近活动」跟随 2 秒的 statsTick，且只在首页查询。
     val recentLogLines = remember(statsTick, route) {
         if (route != ROUTE_HOME) emptyList()
         else DevLog.query(limit = 3, minLevel = 'I')
             .map { "${relativeTime(it.at)} · ${it.message.take(28)}" }
     }
-    val dailyTotals = remember(tick, statsTick) { StatsStore.dailyTotals(ctx) }
+    val dailyTotals = remember(statsTick) { StatsStore.dailyTotals(ctx) }
     val totalToday = dailyTotals.lastOrNull() ?: 0
-    val lastAt = remember(tick, statsTick) { StatsStore.lastAt(ctx) }
+    val lastAt = remember(statsTick) { StatsStore.lastAt(ctx) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -546,6 +548,12 @@ fun RootApp(
                         bottomInset = bottomInset,
                         pinned = subs.pinnedSourceId == sub.id,
                         onPinToggle = { subs.togglePinned(sub.id) },
+                        targetGranted = remember(sub.id, subs.switchRevision, packages[sub.id]) {
+                            subs.isTargetGranted(sub)
+                        },
+                        targetPackage = subs.targetPackageOf(sub),
+                        onGrantTarget = { subs.grantTarget(sub) },
+                        onRevokeTarget = { subs.revokeTarget(sub) },
                     )
                 }
             }

@@ -102,6 +102,19 @@ class DramaDetector(private val service: AccessibilityService) {
         
         @Volatile
         var isDragging = false
+
+        /**
+         * 最早到期优先：返回新的重扫到期时刻。
+         * [existingDue] = 现有待执行到期（0 表示无），[now] 当前时刻，[delay] 新请求延迟。
+         * 若现有到期更早（或相等），返回 [existingDue]（保持不变）；否则返回 now+delay。
+         * 纯函数，便于单测（Kimi优化方案 阶段C）。
+         */
+        fun nextRetryDue(existingDue: Long, now: Long, delay: Long): Long {
+            val due = now + delay.coerceAtLeast(1L)
+            // 仅在现有到期尚未过期且更早（或相等）时保留它；
+            // 已过期（<= now）的到期视为无效，允许被新请求替换（Kimi优化方案 阶段C）。
+            return if (existingDue > now && existingDue <= due) existingDue else due
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -109,7 +122,12 @@ class DramaDetector(private val service: AccessibilityService) {
     private val contentScanRunnable = Runnable {
         pendingContentScanAt = 0L
         if (isEnabled()) {
-            detectAndAct(isWindowStateChange = false)
+            // 与看门狗一致：任何异常都不能穿透到主线程把整个无障碍服务杀掉（Kimi优化方案 §3.3）。
+            try {
+                detectAndAct(isWindowStateChange = false)
+            } catch (t: Throwable) {
+                Log.w(TAG, "内容扫描异常: $t")
+            }
         }
     }
     
@@ -149,18 +167,27 @@ class DramaDetector(private val service: AccessibilityService) {
     private var lastLoggedPageText = ""
     
     // 延迟重扫
-    private var retryPending = false
+    /** 下一次重扫的到期时刻（uptimeMillis）；0 = 无待执行。用于「最早到期优先」。 */
+    private var pendingRetryDueAt = 0L
     private val retryRunnable = Runnable {
-        retryPending = false
+        pendingRetryDueAt = 0L
         if (isEnabled()) {
-            detectAndAct(isWindowStateChange = false)
+            try {
+                detectAndAct(isWindowStateChange = false)
+            } catch (t: Throwable) {
+                Log.w(TAG, "重扫异常: $t")
+            }
         }
     }
     
     /** 用户滑动暂停到期后立刻恢复扫描，不等看门狗。 */
     private val resumeRunnable = Runnable {
         if (isEnabled() && !isDragging && !isUserScrollPaused()) {
-            detectAndAct(isWindowStateChange = false)
+            try {
+                detectAndAct(isWindowStateChange = false)
+            } catch (t: Throwable) {
+                Log.w(TAG, "恢复扫描异常: $t")
+            }
         }
     }
 
@@ -239,7 +266,13 @@ class DramaDetector(private val service: AccessibilityService) {
             return
         }
 
-        detectAndAct(isWindowStateChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+        // 事件入口的异常也必须被兜住：这是无障碍服务最常见的调用路径，
+        // 任何一次未捕获异常都会杀掉同进程的 UI（Kimi优化方案 §3.3）。
+        try {
+            detectAndAct(isWindowStateChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+        } catch (t: Throwable) {
+            Log.w(TAG, "事件扫描异常: $t")
+        }
     }
 
     fun startWatchdog() {
@@ -254,7 +287,7 @@ class DramaDetector(private val service: AccessibilityService) {
         handler.removeCallbacks(watchdogRunnable)
         handler.removeCallbacks(contentScanRunnable)
         pendingContentScanAt = 0L
-        retryPending = false
+        pendingRetryDueAt = 0L
         orangeProbe.close()
     }
 
@@ -617,10 +650,22 @@ class DramaDetector(private val service: AccessibilityService) {
         scheduleRetry(RETRY_DELAY_MS, "窗口切换")
     }
 
+    /**
+     * 安排一次重扫，采用「最早到期优先」：
+     * 已有一个更早的重扫在等待时，后到的（更晚的）请求不能覆盖它，
+     * 否则短延迟确认会被长延迟冷却/轮询吞掉，响应变慢（Kimi优化方案 §3.3 / 阶段C）。
+     */
     private fun scheduleRetry(delay: Long, reason: String) {
+        val now = SystemClock.uptimeMillis()
+        val due = nextRetryDue(pendingRetryDueAt, now, delay)
+        // 已有更早或同一时刻的待执行：保留它，不重排。
+        if (due == pendingRetryDueAt) return
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "scheduleRetry +${delay}ms ($reason), due=$due")
+        }
         handler.removeCallbacks(retryRunnable)
-        retryPending = true
-        handler.postDelayed(retryRunnable, delay)
+        pendingRetryDueAt = due
+        handler.postDelayed(retryRunnable, delay.coerceAtLeast(1L))
     }
 
     /**

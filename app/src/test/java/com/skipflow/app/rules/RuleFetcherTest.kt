@@ -1,6 +1,8 @@
 package com.skipflow.app.rules
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuleFetcherTest {
@@ -46,5 +48,13 @@ class RuleFetcherTest {
     fun nonGithubUrlStaysSingle() {
         val url = "https://example.com/rules.json"
         assertEquals(listOf(url), RuleFetcher.candidateUrls(url))
+    }
+
+    @Test
+    fun apiSourceDetectionForSidecarSkipping() {
+        // 官方源验签需要跳过 API 源（无 sidecar）；此判定锁定该行为（Kimi优化方案 阶段C）。
+        assertTrue(RuleFetcher.isApiSource("https://api.github.com/repos/o/r/contents/a.json?ref=main"))
+        assertFalse(RuleFetcher.isApiSource("https://cdn.jsdelivr.net/gh/o/r@main/rules/a.json"))
+        assertFalse(RuleFetcher.isApiSource("https://raw.githubusercontent.com/o/r/main/rules/a.json"))
     }
 }

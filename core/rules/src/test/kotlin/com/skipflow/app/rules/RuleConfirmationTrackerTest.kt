@@ -48,6 +48,23 @@ class RuleConfirmationTrackerTest {
     }
 
     @Test
+    fun sameRuleIdAcrossSubscriptionsIsIsolated() {
+        // 两个订阅都用 sparse-fallback 这个同名 id：确认状态必须互不影响（Kimi优化方案 阶段C）。
+        var now = 0L
+        val tracker = RuleConfirmationTracker { now }
+        tracker.check("subA:sparse-fallback", 400L)
+        now = 200L
+        // subB 第一次命中，必须从头确认 400ms，不能复用 subA 的进度。
+        assertEquals(400L, tracker.check("subB:sparse-fallback", 400L))
+        // subA 继续走自己的进度。
+        assertEquals(200L, tracker.check("subA:sparse-fallback", 400L))
+        // 清除 subA 不影响 subB。
+        tracker.clear("subA:sparse-fallback")
+        assertTrue(tracker.isPending("subB:sparse-fallback"))
+        assertFalse(tracker.isPending("subA:sparse-fallback"))
+    }
+
+    @Test
     fun ruleCooldownSuppressesRepeatedActionAndThenRecovers() {
         var now = 1_000L
         val cooldown = RuleCooldownTracker { now }
