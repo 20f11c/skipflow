@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "抖音",
   "package": "com.ss.android.ugc.aweme",
-  "version": "2026.12.19",
+  "version": "2026.12.19.2",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "switches": [
@@ -140,7 +140,7 @@
       "type": "pageText",
       "anchor": {
         "regex": [
-          "相关搜索\\s+[\\u4e00-\\u9fff]\\s+[\\u4e00-\\u9fff]\\s+[\\u4e00-\\u9fff]\\s+[\\u4e00-\\u9fff]"
+          "[\\u4e00-\\u9fff]\\s+[\\u4e00-\\u9fff]\\s+[\\u4e00-\\u9fff]\\s+[\\u4e00-\\u9fff]\\s+相关搜索"
         ],
         "excludeState": "editable",
         "require": [
@@ -148,7 +148,7 @@
           "朋友"
         ],
         "minNodes": 130,
-        "minPageTextLen": 200
+        "minPageTextLen": 80
       },
       "action": "swipeUp",
       "confirmMs": 400,
