@@ -105,6 +105,13 @@ class DramaDetector(private val service: AccessibilityService) {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private var pendingContentScanAt = 0L
+    private val contentScanRunnable = Runnable {
+        pendingContentScanAt = 0L
+        if (isEnabled()) {
+            detectAndAct(isWindowStateChange = false)
+        }
+    }
     
     // 倒计时状态
     private var countdownDeadlineAt = 0L
@@ -222,6 +229,13 @@ class DramaDetector(private val service: AccessibilityService) {
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             now - lastDetectAt < MIN_SCAN_INTERVAL_MS
         ) {
+            // 不丢最后一次内容变化：在节流窗口结束时补扫一次。
+            val targetAt = lastDetectAt + MIN_SCAN_INTERVAL_MS
+            if (pendingContentScanAt == 0L || targetAt < pendingContentScanAt) {
+                pendingContentScanAt = targetAt
+                handler.removeCallbacks(contentScanRunnable)
+                handler.postDelayed(contentScanRunnable, (targetAt - now).coerceAtLeast(1L))
+            }
             return
         }
 
@@ -238,6 +252,8 @@ class DramaDetector(private val service: AccessibilityService) {
         handler.removeCallbacks(retryRunnable)
         handler.removeCallbacks(resumeRunnable)
         handler.removeCallbacks(watchdogRunnable)
+        handler.removeCallbacks(contentScanRunnable)
+        pendingContentScanAt = 0L
         retryPending = false
         orangeProbe.close()
     }
@@ -305,29 +321,41 @@ class DramaDetector(private val service: AccessibilityService) {
             report("用户正在手动操作，暂不介入", onResult)
             return
         }
+        pendingContentScanAt = 0L
+        handler.removeCallbacks(contentScanRunnable)
         lastDetectAt = SystemClock.uptimeMillis()
         
-        val fgPkg = AccessibilityTreeReader.foregroundPackage(service) ?: run {
+        val nodes = ArrayList<AccessibilityNodeInfo>()
+        val pageTextBuilder = StringBuilder()
+        val scan = AccessibilityTreeReader.collectScan(
+            service = service,
+            out = nodes,
+            shouldStop = { isDragging },
+            pageText = pageTextBuilder,
+            supported = { isPackageSupported(it) },
+        )
+        val fgPkg = scan.packageName ?: run {
             report("无障碍服务尚未就绪", onResult, log = true)
             return
         }
         A11yState.foregroundPackage = fgPkg
 
-        if (AccessibilityTreeReader.isNonTarget(fgPkg)) {
-            report("当前界面无需检测", onResult)
-            return
+        when (scan.skip) {
+            AccessibilityTreeReader.ScanSkip.NON_TARGET -> {
+                report("当前界面无需检测", onResult)
+                return
+            }
+            AccessibilityTreeReader.ScanSkip.UNSUPPORTED -> {
+                // 适配哪些应用由已加载的规则包决定，不再硬编码红果。
+                report("当前 App ($fgPkg) 不在检测范围内", onResult)
+                return
+            }
+            AccessibilityTreeReader.ScanSkip.NO_WINDOW -> {
+                report("无障碍服务尚未就绪", onResult, log = true)
+                return
+            }
+            AccessibilityTreeReader.ScanSkip.NONE -> Unit
         }
-
-        // 适配哪些应用由已加载的规则包决定，不再硬编码红果。
-        // 以前这里写死 DramaRules.supportedPackagesList()（只有 com.phoenix.read），
-        // 抖音等新包在扫描开始前就被拦下，规则引擎根本没机会执行。
-        if (!isPackageSupported(fgPkg)) {
-            report("当前 App ($fgPkg) 不在检测范围内", onResult)
-            return
-        }
-
-        val nodes = ArrayList<AccessibilityNodeInfo>()
-        AccessibilityTreeReader.collectFromAllWindows(service, nodes, fgPkg) { isDragging }
         A11yState.lastNodeCount = nodes.size
         if (nodes.isEmpty()) {
             // 这里已经在目标应用内，拿不到节点是真问题，值得记
@@ -335,11 +363,10 @@ class DramaDetector(private val service: AccessibilityService) {
             return
         }
 
-        val pageText = DramaRules.pageTextOf(nodes)
+        val pageText = pageTextBuilder.toString()
         A11yState.lastText = pageText.take(400)
-        val frame = AccessibilityTreeReader.screenFrame(service)
-        val frameW = frame?.width() ?: 0
-        val frameH = frame?.height() ?: 0
+        val frameW = scan.frame.width()
+        val frameH = scan.frame.height()
 
         // 日志只在 debug 构建里打。
         // 原来这两行无条件每帧执行：字符串拼接 + logcat 写入在事件密集时
@@ -603,7 +630,7 @@ class DramaDetector(private val service: AccessibilityService) {
      * 加一个订阅源就能支持新 App，不用改代码。
      */
     private fun isPackageSupported(fgPkg: String): Boolean {
-        if (fgPkg in DramaRules.supportedPackagesList()) return true
+        if (fgPkg == DramaRules.HONGUO_PACKAGE) return true
         return runCatching {
             RuleEngine.compiledPackageNames(service).contains(fgPkg)
         }.getOrDefault(false)

@@ -32,6 +32,7 @@ class RuleConfirmationTracker(private val clock: () -> Long) {
      * 因高优先级规则提前返回而未求值的规则保持原计时，避免“条件消失”误判。
      */
     fun clearEvaluatedMisses(evaluated: Set<String>, matched: Set<String>) {
+        if (since.isEmpty()) return
         val stale = since.keys.filter { it in evaluated && it !in matched }
         stale.forEach { since.remove(it) }
     }

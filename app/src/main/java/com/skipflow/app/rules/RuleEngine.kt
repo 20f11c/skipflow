@@ -34,8 +34,11 @@ object RuleEngine {
     /** 同一订阅每分钟最多动作次数，超出自动停到下一分钟。 */
     private const val MAX_PER_MINUTE = 30
 
-    /** 编译结果缓存时长；[invalidate] 会立刻失效。 */
-    private const val CACHE_TTL_MS = 60_000L
+    /**
+     * 编译结果缓存兜底时长；所有规则/订阅/覆盖变更路径都会调用 [invalidate]，
+     * 这里只防漏网之鱼，不需要每 60 秒重新读磁盘 JSON。
+     */
+    private const val CACHE_TTL_MS = 10 * 60_000L
 
     /**
      * 编译好的一条规则。
@@ -50,6 +53,7 @@ object RuleEngine {
         val packageName: String,
         val spec: RuleSpec,
         val regexes: List<Regex>,
+        val cooldownKey: String,
     )
 
     // 这几个字段被无锁快路径读取（compiledRules 先在锁外判断缓存是否有效），
@@ -58,6 +62,8 @@ object RuleEngine {
     @Volatile private var loadedGeneration = -1
     @Volatile private var loadedAt = 0L
     @Volatile private var compiled: List<Compiled> = emptyList()
+    @Volatile private var compiledByPackage: Map<String, List<Compiled>> = emptyMap()
+    @Volatile private var compiledWildcard: List<Compiled> = emptyList()
 
     private val lastActionAt = HashMap<String, Long>()
     private val windowStart = HashMap<String, Long>()
@@ -215,24 +221,28 @@ object RuleEngine {
         lastMatchSuppressedReason = null
         try {
             if (frameW <= 0 || frameH <= 0) return null
-            val all = compiledRules(ctx)
-            if (all.isEmpty()) return null
+            compiledRules(ctx)
+            val rules = compiledByPackage[fgPkg] ?: compiledWildcard
+            if (rules.isEmpty()) return null
 
             val landscape = frameW > frameH
             val hasControls = DramaRules.hasPlaybackControls(pageText)
             val countdown = DramaRules.remainingCountdownSeconds(pageText)
             val listing = DramaRules.isListingPage(pageText)
+            val wrappedNodes = LazyRuleNodes(nodes)
+            val switchCache = HashMap<String, Boolean>()
 
-            for (rule in all) {
-                if (rule.packageName != fgPkg && rule.packageName != "*") continue
+            for (rule in rules) {
                 val spec = rule.spec
 
                 // 开关 0：实时判断规则开关。必须在匹配时读，不能放编译阶段 ——
-                // 编译结果有 60 秒缓存，放那里会让「切换开关」延迟一分钟才生效。
+                // 编译结果会缓存，放那里会让「切换开关」延迟到重新编译才生效。
                 if (spec.switch.isNotEmpty()) {
                     val key = RuleSwitchStore.keyOf(rule.subId, spec.switch)
-                    val defaultOn = switchDefaults[key] ?: true
-                    if (!RuleSwitchStore.isOn(ctx, key, defaultOn)) {
+                    val on = switchCache.getOrPut(key) {
+                        RuleSwitchStore.isOn(ctx, key, switchDefaults[key] ?: true)
+                    }
+                    if (!on) {
                         confirmTracker.clear(spec.id)
                         continue
                     }
@@ -267,14 +277,16 @@ object RuleEngine {
                 }
 
                 evaluatedInScan += spec.id
-                val hit = evaluate(spec, rule.regexes, nodes, pageText, frameW, frameH) ?: continue
+                val hit = evaluate(
+                    spec, rule.regexes, wrappedNodes, pageText, frameW, frameH,
+                ) ?: continue
                 matchedInScan += spec.id
                 // 记下第一次判据命中的时刻，供检测器算响应耗时
                 if (firstHitAt == 0L) firstHitAt = SystemClock.uptimeMillis()
 
                 // 规则自身的动作冷却：刚对同一规则动过手，在 cooldownMs 内
                 // 不重新进入 confirm 等待，也不让更低优先级规则趁冷却期命中。
-                val ruleKey = rule.subId + ":" + spec.id
+                val ruleKey = rule.cooldownKey
                 if (!ruleCooldown.isReady(ruleKey, spec.cooldownMs)) {
                     confirmTracker.clear(spec.id)
                     pendingConfirmWait = 0L
@@ -329,7 +341,7 @@ object RuleEngine {
             // 提前命中返回后，后面的规则本轮没有求值，不能当作“条件消失”：
             // 否则高优先级规则一出现，低优先级规则（如消费券浮层）的 400ms
             // 确认就被清零，高优先级规则结束时又重新打印“判据命中，等确认 400ms”。
-            confirmTracker.clearEvaluatedMisses(evaluatedInScan.toSet(), matchedInScan.toSet())
+            confirmTracker.clearEvaluatedMisses(evaluatedInScan, matchedInScan)
         }
     }
 
@@ -361,14 +373,12 @@ object RuleEngine {
     private fun evaluate(
         spec: RuleSpec,
         regexes: List<Regex>,
-        nodes: List<AccessibilityNodeInfo>,
+        nodes: LazyRuleNodes,
         pageText: String,
         frameW: Int,
         frameH: Int,
     ): Pair<DramaActionType, AccessibilityNodeInfo?>? {
-        val handles = RuleNodeHandles()
-        val wrapped = nodes.map { handles.wrap(it) }
-        val result = RuleEvaluator.evaluate(spec, regexes, wrapped, pageText, frameW, frameH)
+        val result = RuleEvaluator.evaluate(spec, regexes, nodes, pageText, frameW, frameH)
             ?: return null
         val type = when (result.action) {
             RuleActionKind.CLICK -> DramaActionType.CLICK
@@ -376,7 +386,7 @@ object RuleEngine {
             RuleActionKind.SWIPE_DOWN -> DramaActionType.SWIPE_DOWN
             RuleActionKind.BACK -> DramaActionType.BACK
         }
-        return type to result.clickNodeId?.let { handles.node(it) }
+        return type to result.clickNodeId?.let { nodes.clickNode(it) }
     }
     // ------------------------------------------------------------ 限流
 
@@ -460,10 +470,34 @@ object RuleEngine {
                         .takeIf(SafeRegex::isSafeList)
                         .orEmpty()
                         .mapNotNull { pat -> runCatching { Regex(pat) }.getOrNull() }
-                    out.add(Compiled(sub.id, pkg.packageName, effective, regexes))
+                    out.add(
+                        Compiled(
+                            subId = sub.id,
+                            packageName = pkg.packageName,
+                            spec = effective,
+                            regexes = regexes,
+                            cooldownKey = "${sub.id}:${effective.id}",
+                        ),
+                    )
                 }
             }
         }
+        val explicitPackages = out.mapNotNullTo(HashSet<String>()) {
+            it.packageName.takeIf { pkg -> pkg != "*" }
+        }
+        val byPackage = HashMap<String, MutableList<Compiled>>(explicitPackages.size)
+        for (pkg in explicitPackages) byPackage[pkg] = ArrayList()
+        val wildcard = ArrayList<Compiled>()
+        for (rule in out) {
+            if (rule.packageName == "*") {
+                wildcard += rule
+                for (list in byPackage.values) list += rule
+            } else {
+                byPackage.getOrPut(rule.packageName) { ArrayList() } += rule
+            }
+        }
+        compiledByPackage = byPackage
+        compiledWildcard = wildcard
         compiled = out
         skippedByVersion = skipped.toSet()
         switchDefaults = defaults
