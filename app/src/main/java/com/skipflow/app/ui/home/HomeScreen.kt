@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skipflow.app.R
 import com.skipflow.app.ui.components.rememberAppIcon
+import com.skipflow.app.ui.components.StatusGlyph
+import com.skipflow.app.ui.components.StatusGlyphState
 import com.skipflow.app.ui.kit.BrandMark
 import com.skipflow.app.ui.kit.Chevron
 import com.skipflow.app.ui.kit.CircleIconButton
@@ -83,7 +85,7 @@ data class StatItem(
 @Composable
 fun HomeScreen(
     running: Boolean,
-    headline: String,
+    status: StatusGlyphState,
     subtitle: String,
     permissions: List<PermissionRow>,
     stats: List<StatItem>,
@@ -136,7 +138,7 @@ fun HomeScreen(
         ) {
             HeroCard(
                 running = running,
-                headline = headline,
+                status = status,
                 subtitle = subtitle,
                 actionLabel = actionLabel,
                 onClick = primary,
@@ -315,7 +317,7 @@ fun HomeScreen(
 @Composable
 private fun HeroCard(
     running: Boolean,
-    headline: String,
+    status: StatusGlyphState,
     subtitle: String,
     actionLabel: String?,
     onClick: () -> Unit,
@@ -323,6 +325,18 @@ private fun HeroCard(
 ) {
     val p = LocalPalette.current
     val actionIcon = if (running && actionLabel == null) Icons.Filled.Pause else Icons.Filled.PlayArrow
+    val statusLabel = stringResource(
+        when (status) {
+            StatusGlyphState.Running -> R.string.home_status_running
+            StatusGlyphState.Paused -> R.string.home_status_paused
+            StatusGlyphState.Blocked -> R.string.state_cannot_run
+        },
+    )
+    val statusDotColor = when (status) {
+        StatusGlyphState.Running -> p.brandGradientEnd
+        StatusGlyphState.Paused -> Color.White.copy(alpha = 0.5f)
+        StatusGlyphState.Blocked -> p.warn
+    }
     val statusNote = when {
         actionLabel != null -> actionLabel
         running -> stringResource(R.string.home_guard_idle)
@@ -372,16 +386,12 @@ private fun HeroCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Dot(
-                        color = if (running) p.brandGradientEnd else Color.White.copy(alpha = 0.5f),
+                        color = statusDotColor,
                         size = 6.dp,
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = if (running) {
-                            stringResource(R.string.home_status_running)
-                        } else {
-                            stringResource(R.string.home_status_paused)
-                        },
+                        text = statusLabel,
                         style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
                     )
@@ -411,16 +421,17 @@ private fun HeroCard(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        text = headline,
-                        style = AppType.title.copy(
-                            fontSize = 21.sp,
-                            lineHeight = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                    val description = stringResource(
+                        when (status) {
+                            StatusGlyphState.Running -> R.string.state_running
+                            StatusGlyphState.Paused -> R.string.home_status_paused
+                            StatusGlyphState.Blocked -> R.string.state_cannot_run
+                        },
+                    )
+                    StatusGlyph(
+                        state = status,
+                        modifier = Modifier.padding(vertical = 1.dp),
+                        contentDescription = description,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(

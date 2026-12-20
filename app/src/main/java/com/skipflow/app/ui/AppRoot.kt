@@ -38,6 +38,7 @@ import com.skipflow.app.rules.RuleSubscription
 import com.skipflow.app.rules.StatsStore
 import com.skipflow.app.state.SubscriptionController
 import com.skipflow.app.ui.components.AppIcons
+import com.skipflow.app.ui.components.StatusGlyphState
 import com.skipflow.app.ui.components.UpdateDownloadBanner
 import com.skipflow.app.ui.home.HomeScreen
 import com.skipflow.app.ui.home.PermissionRow
@@ -223,10 +224,10 @@ fun RootApp(
         when {
             route == ROUTE_HOME -> HomeScreen(
                 running = running,
-                headline = when {
-                    !targetInstalled -> stringResource(R.string.state_cannot_run)
-                    running -> stringResource(R.string.state_running)
-                    else -> stringResource(R.string.home_status_paused)
+                status = when {
+                    !targetInstalled -> StatusGlyphState.Blocked
+                    running -> StatusGlyphState.Running
+                    else -> StatusGlyphState.Paused
                 },
                 subtitle = when {
                     !targetInstalled -> stringResource(R.string.state_no_target)
