@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +83,7 @@ data class StatItem(
 fun HomeScreen(
     running: Boolean,
     status: StatusGlyphState,
+    subtitle: String,
     permissions: List<PermissionRow>,
     stats: List<StatItem>,
     statsFootnote: String,
@@ -127,6 +129,7 @@ fun HomeScreen(
         ) {
             HeroCard(
                 status = status,
+                subtitle = subtitle,
                 modifier = Modifier.weight(1.62f).fillMaxHeight(),
             )
             Column(
@@ -302,6 +305,7 @@ fun HomeScreen(
 @Composable
 private fun HeroCard(
     status: StatusGlyphState,
+    subtitle: String,
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
@@ -335,12 +339,26 @@ private fun HeroCard(
                 center = Offset(w * 0.90f, h * 0.42f),
             )
         }
-        StatusGlyph(
-            state = status,
-            width = 96.dp,
-            height = 50.dp,
-            contentDescription = description,
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            StatusGlyph(
+                state = status,
+                width = 120.dp,
+                height = 60.dp,
+                contentDescription = description,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = subtitle,
+                style = AppType.caption.copy(fontSize = 11.sp, lineHeight = 15.sp),
+                color = Color.White.copy(alpha = 0.72f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

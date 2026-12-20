@@ -229,6 +229,10 @@ fun RootApp(
                     running -> StatusGlyphState.Running
                     else -> StatusGlyphState.Paused
                 },
+                subtitle = stringResource(
+                    if (a11yConnected) R.string.home_caption_connected else R.string.home_caption_disconnected,
+                    enabledCount,
+                ),
                 permissions = listOf(
                     PermissionRow(
                         title = stringResource(R.string.perm_battery),
