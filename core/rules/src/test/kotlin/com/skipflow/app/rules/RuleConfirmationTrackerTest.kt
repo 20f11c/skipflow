@@ -48,6 +48,29 @@ class RuleConfirmationTrackerTest {
     }
 
     @Test
+    fun briefMissWithinGraceDoesNotResetConfirmation() {
+        var now = 0L
+        val tracker = RuleConfirmationTracker({ now }, missGraceMs = 700L)
+        assertEquals(400L, tracker.check("dy-ecom-proof", 400L))
+        now = 350L
+        // 无障碍树一帧漏读，不应把确认计时清零。
+        tracker.clearEvaluatedMisses(evaluated = setOf("dy-ecom-proof"), matched = emptySet())
+        assertTrue(tracker.isPending("dy-ecom-proof"))
+        now = 450L
+        assertEquals(0L, tracker.check("dy-ecom-proof", 400L))
+    }
+
+    @Test
+    fun missBeyondGraceResetsConfirmation() {
+        var now = 0L
+        val tracker = RuleConfirmationTracker({ now }, missGraceMs = 700L)
+        assertEquals(400L, tracker.check("dy-ecom-proof", 400L))
+        now = 800L
+        tracker.clearEvaluatedMisses(evaluated = setOf("dy-ecom-proof"), matched = emptySet())
+        assertFalse(tracker.isPending("dy-ecom-proof"))
+    }
+
+    @Test
     fun sameRuleIdAcrossSubscriptionsIsIsolated() {
         // 两个订阅都用 sparse-fallback 这个同名 id：确认状态必须互不影响（Kimi优化方案 阶段C）。
         var now = 0L

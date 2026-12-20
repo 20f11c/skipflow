@@ -42,6 +42,12 @@ object RuleEngine {
     private const val CACHE_TTL_MS = 10 * 60_000L
 
     /**
+     * 确认期容忍一次无障碍树短暂漏读（约一到两个扫描间隔）。
+     * 避免动态页/动画导致 400ms 确认反复从头计时，只清真正持续消失的规则。
+     */
+    private const val CONFIRM_MISS_GRACE_MS = 700L
+
+    /**
      * 编译好的一条规则。
      *
      * [regexes] 是**预编译**的正则：正则编译是匹配里最贵的一步，
@@ -79,7 +85,10 @@ object RuleEngine {
      * 规则确认计时器：只看「这条规则的条件是否连续成立」，不再用整页
      * pageText 的指纹（点赞数/播放按钮等无关变化不再打断确认）。
      */
-    private val confirmTracker = RuleConfirmationTracker { SystemClock.elapsedRealtime() }
+    private val confirmTracker = RuleConfirmationTracker(
+        clock = { SystemClock.elapsedRealtime() },
+        missGraceMs = CONFIRM_MISS_GRACE_MS,
+    )
 
     /** 规则的 per-rule 动作冷却（cooldownMs）。 */
     private val ruleCooldown = RuleCooldownTracker { SystemClock.elapsedRealtime() }

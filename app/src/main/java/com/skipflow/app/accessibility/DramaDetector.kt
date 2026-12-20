@@ -442,7 +442,7 @@ class DramaDetector(private val service: AccessibilityService) {
                 if (nowMs - lastConfirmLogAt >= 2_000L) {
                     lastConfirmLogAt = nowMs
                     val ruleId = RuleEngine.lastPendingRuleId ?: "?"
-                    DevLog.event("scan", "判据命中(${ruleId})，等确认 ${wait}ms")
+                    DevLog.event("scan", "判据命中(${ruleId})，持续确认中（剩余 ${wait}ms）")
                 }
                 scheduleRetry(wait.coerceAtLeast(60L), "等待规则确认(${wait}ms)")
             }
