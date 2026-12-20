@@ -7,7 +7,6 @@ package com.skipflow.app.rules
  * 就继续累计而不是重新计时。满足 confirmMs 时返回 0 并清除本轮计时。
  */
 class RuleConfirmationTracker(
-    private val clock: () -> Long,
     /**
      * 判据在确认期间短暂缺席的容忍窗口。
      *
@@ -16,6 +15,7 @@ class RuleConfirmationTracker(
      * 0 = 旧语义（任何一次未命中立即清零）。
      */
     private val missGraceMs: Long = 0L,
+    private val clock: () -> Long,
 ) {
     private val since = HashMap<String, Long>()
     private val lastSeenAt = HashMap<String, Long>()

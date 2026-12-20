@@ -50,7 +50,7 @@ class RuleConfirmationTrackerTest {
     @Test
     fun briefMissWithinGraceDoesNotResetConfirmation() {
         var now = 0L
-        val tracker = RuleConfirmationTracker({ now }, missGraceMs = 700L)
+        val tracker = RuleConfirmationTracker(missGraceMs = 700L) { now }
         assertEquals(400L, tracker.check("dy-ecom-proof", 400L))
         now = 350L
         // 无障碍树一帧漏读，不应把确认计时清零。
@@ -63,7 +63,7 @@ class RuleConfirmationTrackerTest {
     @Test
     fun missBeyondGraceResetsConfirmation() {
         var now = 0L
-        val tracker = RuleConfirmationTracker({ now }, missGraceMs = 700L)
+        val tracker = RuleConfirmationTracker(missGraceMs = 700L) { now }
         assertEquals(400L, tracker.check("dy-ecom-proof", 400L))
         now = 800L
         tracker.clearEvaluatedMisses(evaluated = setOf("dy-ecom-proof"), matched = emptySet())
