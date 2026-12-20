@@ -117,6 +117,7 @@ internal object AccessibilityTreeReader {
             return ScanResult(resolvedPkg, resultFrame, ScanSkip.UNSUPPORTED)
         }
 
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
         for (win in windows) {
             if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION &&
                 win.type != AccessibilityWindowInfo.TYPE_SYSTEM
@@ -129,7 +130,7 @@ internal object AccessibilityTreeReader {
                 continue
             }
             val before = out.size
-            collectNodes(root, out, shouldStop, onNode, pageText)
+            collectNodes(root, out, shouldStop, onNode, pageText, stack)
             if (!containsIdentity(out, before, root)) recycleQuietly(root)
         }
         recyclePrefetched(prefetched, null)
@@ -139,7 +140,7 @@ internal object AccessibilityTreeReader {
             fallbackRoot = null
             if (root != null) {
                 val before = out.size
-                collectNodes(root, out, shouldStop, onNode, pageText)
+                collectNodes(root, out, shouldStop, onNode, pageText, stack)
                 if (!containsIdentity(out, before, root)) recycleQuietly(root)
             }
         }
@@ -227,6 +228,7 @@ internal object AccessibilityTreeReader {
         onNode: (AccessibilityNodeInfo) -> Unit = {},
         pageText: StringBuilder? = null,
     ) {
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
         for (win in windows) {
             if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION &&
                 win.type != AccessibilityWindowInfo.TYPE_SYSTEM
@@ -239,7 +241,7 @@ internal object AccessibilityTreeReader {
                 continue
             }
             val before = out.size
-            collectNodes(root, out, shouldStop, onNode, pageText)
+            collectNodes(root, out, shouldStop, onNode, pageText, stack)
             // 根节点通常没有文案、不会被加进 out，需要单独回收。
             // 原来用 out.none { it === root } 判断 —— 那是每处理一个窗口
             // 就把整个节点列表线性扫一遍（150 个节点 × N 个窗口）。
@@ -250,7 +252,7 @@ internal object AccessibilityTreeReader {
             val root = try { service.rootInActiveWindow } catch (_: Throwable) { null }
             if (root != null) {
                 val before = out.size
-                collectNodes(root, out, shouldStop, onNode, pageText)
+                collectNodes(root, out, shouldStop, onNode, pageText, stack)
                 if (!containsIdentity(out, before, root)) recycleQuietly(root)
             }
         }
@@ -262,8 +264,9 @@ internal object AccessibilityTreeReader {
         shouldStop: () -> Boolean,
         onNode: (AccessibilityNodeInfo) -> Unit,
         pageText: StringBuilder?,
+        stack: ArrayDeque<AccessibilityNodeInfo>,
     ) {
-        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.clear()
         stack.add(root)
         var visited = 0
         while (stack.isNotEmpty()) {
@@ -290,7 +293,7 @@ internal object AccessibilityTreeReader {
             val keep = !text.isNullOrEmpty() ||
                 !desc.isNullOrEmpty() ||
                 !node.viewIdResourceName.isNullOrEmpty() ||
-                node.className?.toString()?.contains(DramaRules.AD_RENDER_VIEW_CLASS) == true
+                node.className?.contains(DramaRules.AD_RENDER_VIEW_CLASS) == true
             if (keep) {
                 out.add(node)
                 onNode(node)

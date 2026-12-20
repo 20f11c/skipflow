@@ -245,11 +245,14 @@ object RuleEngine {
             if (rules.isEmpty()) return null
 
             val landscape = frameW > frameH
-            val hasControls = DramaRules.hasPlaybackControls(pageText)
-            val countdown = DramaRules.remainingCountdownSeconds(pageText)
-            val listing = DramaRules.isListingPage(pageText)
+            var hasControlsLoaded = false
+            var hasControls = false
+            var countdownLoaded = false
+            var countdown: Int? = null
+            var listingLoaded = false
+            var listing = false
             val wrappedNodes = LazyRuleNodes(nodes)
-            val switchCache = HashMap<String, Boolean>()
+            var switchCache: HashMap<String, Boolean>? = null
 
             for (rule in rules) {
                 val spec = rule.spec
@@ -261,7 +264,8 @@ object RuleEngine {
                 // 编译结果会缓存，放那里会让「切换开关」延迟到重新编译才生效。
                 if (spec.switch.isNotEmpty()) {
                     val key = RuleSwitchStore.keyOf(rule.subId, spec.switch)
-                    val on = switchCache.getOrPut(key) {
+                    val cache = switchCache ?: HashMap<String, Boolean>(4).also { switchCache = it }
+                    val on = cache.getOrPut(key) {
                         RuleSwitchStore.isOn(ctx, key, switchDefaults[key] ?: true)
                     }
                     if (!on) {
@@ -272,24 +276,42 @@ object RuleEngine {
 
                 // 护栏 1：列表页（首页/详情/剧场）不触发任何动作，避免误点导航
                 // 抖音这类信息流 App 顶部必有「推荐/搜索」，规则显式声明 skipGuardrails 时跳过
-                if (listing && !spec.skipGuardrails) {
-                    // 被通用护栏拦下 = 本轮条件不成立，确认计时必须清零，
-                    // 不能把护栏期间的时间累计成“已确认”。
-                    confirmTracker.clear(stateKey)
-                    continue
+                if (!spec.skipGuardrails) {
+                    if (!listingLoaded) {
+                        listing = DramaRules.isListingPage(pageText)
+                        listingLoaded = true
+                    }
+                    if (listing) {
+                        // 被通用护栏拦下 = 本轮条件不成立，确认计时必须清零，
+                        // 不能把护栏期间的时间累计成“已确认”。
+                        confirmTracker.clear(stateKey)
+                        continue
+                    }
                 }
 
                 // 护栏 2：正剧保护。只有 immediate 的规则（片尾）能越过它
                 // 抖音侧边必有「评论/收藏/分享」，同样按 skipGuardrails 跳过
-                if (hasControls && !spec.immediate && !spec.skipGuardrails) {
-                    confirmTracker.clear(stateKey)
-                    continue
+                if (!spec.immediate && !spec.skipGuardrails) {
+                    if (!hasControlsLoaded) {
+                        hasControls = DramaRules.hasPlaybackControls(pageText)
+                        hasControlsLoaded = true
+                    }
+                    if (hasControls) {
+                        confirmTracker.clear(stateKey)
+                        continue
+                    }
                 }
 
                 // 护栏 3：倒计时窗口内不滑动（点击「跳过」仍然允许）
-                if (countdown != null && spec.action.startsWith("swipe")) {
-                    confirmTracker.clear(stateKey)
-                    continue
+                if (spec.action.startsWith("swipe")) {
+                    if (!countdownLoaded) {
+                        countdown = DramaRules.remainingCountdownSeconds(pageText)
+                        countdownLoaded = true
+                    }
+                    if (countdown != null) {
+                        confirmTracker.clear(stateKey)
+                        continue
+                    }
                 }
 
                 // 护栏 4：横屏只允许点击跳过按钮，不做任何滑动

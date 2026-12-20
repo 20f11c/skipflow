@@ -32,18 +32,7 @@ object RuleEvaluator {
         frameW: Int,
         frameH: Int,
     ): Boolean {
-        if (spec.require.isNotEmpty() &&
-            !spec.require.all { it.isNotBlank() && pageText.contains(it) }
-        ) return false
-        if (spec.requireState.isNotBlank() && !matchNodeStateNamed(spec.requireState, nodes)) {
-            return false
-        }
-        if (spec.minPageTextLen >= 0 && pageText.length < spec.minPageTextLen) return false
-        if (spec.minNodes >= 0 && nodes.size < spec.minNodes) return false
-        if (spec.exclude.any { it.isNotBlank() && pageText.contains(it) }) return false
-        if (spec.excludeState.isNotBlank() && matchNodeStateNamed(spec.excludeState, nodes)) {
-            return false
-        }
+        if (!passesCommonGuards(spec, nodes, pageText)) return false
         return when (spec.type) {
             "pageText" -> matchText(spec, regexes, pageText)
             "viewId" -> matchViewId(spec, nodes)
@@ -56,6 +45,26 @@ object RuleEvaluator {
         }
     }
 
+    private fun passesCommonGuards(
+        spec: RuleSpec,
+        nodes: List<RuleNode>,
+        pageText: String,
+    ): Boolean {
+        if (spec.require.isNotEmpty() &&
+            !spec.require.all { it.isNotBlank() && pageText.contains(it) }
+        ) return false
+        if (spec.requireState.isNotBlank() && !matchNodeStateNamed(spec.requireState, nodes)) {
+            return false
+        }
+        if (spec.minPageTextLen >= 0 && pageText.length < spec.minPageTextLen) return false
+        if (spec.minNodes >= 0 && nodes.size < spec.minNodes) return false
+        if (spec.exclude.any { it.isNotBlank() && pageText.contains(it) }) return false
+        if (spec.excludeState.isNotBlank() && matchNodeStateNamed(spec.excludeState, nodes)) {
+            return false
+        }
+        return true
+    }
+
     fun evaluate(
         spec: RuleSpec,
         regexes: List<Regex>,
@@ -65,11 +74,21 @@ object RuleEvaluator {
         frameH: Int,
     ): RuleEvaluation? {
         val action = actionKindOf(spec.action) ?: return null
-        if (!matchesCondition(spec, regexes, nodes, pageText, frameW, frameH)) return null
+        if (!passesCommonGuards(spec, nodes, pageText)) return null
         if (spec.type == "clickText") {
             val targetId = clickTarget(spec, nodes, frameW, frameH) ?: return null
             return RuleEvaluation(RuleActionKind.CLICK, targetId)
         }
+        val matched = when (spec.type) {
+            "pageText" -> matchText(spec, regexes, pageText)
+            "viewId" -> matchViewId(spec, nodes)
+            "className" -> matchClassName(spec, nodes, pageText)
+            "sparse" -> matchSparse(spec, nodes, pageText)
+            "adBadge" -> matchAdBadge(spec, nodes, frameW, frameH)
+            "nodeState" -> matchNodeState(spec, nodes)
+            else -> false
+        }
+        if (!matched) return null
         return RuleEvaluation(action, null)
     }
 
@@ -144,8 +163,9 @@ object RuleEvaluator {
         frameH: Int,
     ): Boolean {
         return nodes.any { node ->
-            val text = node.text + node.contentDescription
-            if (!text.contains("广告")) return@any false
+            if (!node.text.contains("广告") && !node.contentDescription.contains("广告")) {
+                return@any false
+            }
             if (spec.region != "topRight") return@any true
             val rect = node.bounds() ?: return@any false
             rect.right > frameW * 0.6f && rect.top < frameH * 0.3f
