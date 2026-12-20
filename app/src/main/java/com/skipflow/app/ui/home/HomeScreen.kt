@@ -3,7 +3,6 @@ package com.skipflow.app.ui.home
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,12 +17,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -86,7 +82,6 @@ data class StatItem(
 fun HomeScreen(
     running: Boolean,
     status: StatusGlyphState,
-    subtitle: String,
     permissions: List<PermissionRow>,
     stats: List<StatItem>,
     statsFootnote: String,
@@ -96,18 +91,12 @@ fun HomeScreen(
     ruleSummary: String,
     ruleStatus: String,
     recentActivity: List<String>,
-    actionLabel: String?,
     onOpenSources: () -> Unit,
     onOpenLog: () -> Unit,
-    onAction: () -> Unit,
     onStatusClick: () -> Unit,
     bottomInset: Dp,
 ) {
     val p = LocalPalette.current
-    val primary = when {
-        actionLabel != null -> onAction
-        else -> onStatusClick
-    }
 
     V3Container(bottomInset = bottomInset) {
         // 顶栏
@@ -137,11 +126,7 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             HeroCard(
-                running = running,
                 status = status,
-                subtitle = subtitle,
-                actionLabel = actionLabel,
-                onClick = primary,
                 modifier = Modifier.weight(1.62f).fillMaxHeight(),
             )
             Column(
@@ -316,32 +301,17 @@ fun HomeScreen(
 
 @Composable
 private fun HeroCard(
-    running: Boolean,
     status: StatusGlyphState,
-    subtitle: String,
-    actionLabel: String?,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
-    val actionIcon = if (running && actionLabel == null) Icons.Filled.Pause else Icons.Filled.PlayArrow
-    val statusLabel = stringResource(
+    val description = stringResource(
         when (status) {
-            StatusGlyphState.Running -> R.string.home_status_running
+            StatusGlyphState.Running -> R.string.state_running
             StatusGlyphState.Paused -> R.string.home_status_paused
             StatusGlyphState.Blocked -> R.string.state_cannot_run
         },
     )
-    val statusDotColor = when (status) {
-        StatusGlyphState.Running -> p.brandGradientEnd
-        StatusGlyphState.Paused -> Color.White.copy(alpha = 0.5f)
-        StatusGlyphState.Blocked -> p.warn
-    }
-    val statusNote = when {
-        actionLabel != null -> actionLabel
-        running -> stringResource(R.string.home_guard_idle)
-        else -> stringResource(R.string.home_guard_start)
-    }
     val shape = AppShape.hero
     Box(
         modifier = modifier
@@ -349,6 +319,7 @@ private fun HeroCard(
             .background(
                 Brush.linearGradient(p.hero.colors),
             ),
+        contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.matchParentSize()) {
             val w = size.width
@@ -364,101 +335,12 @@ private fun HeroCard(
                 center = Offset(w * 0.90f, h * 0.42f),
             )
         }
-        Column(
-            modifier = Modifier.matchParentSize().padding(16.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.home_kicker),
-                    style = AppType.caption.copy(fontSize = 9.sp, letterSpacing = 1.sp),
-                    color = Color.White.copy(alpha = 0.55f),
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Dot(
-                        color = statusDotColor,
-                        size = 6.dp,
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = statusLabel,
-                        style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
-                    )
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                        .clickable(role = Role.Button, onClick = onClick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = actionIcon,
-                        contentDescription = actionLabel ?: if (running) {
-                            stringResource(R.string.home_cd_pause)
-                        } else {
-                            stringResource(R.string.home_cd_start)
-                        },
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    val description = stringResource(
-                        when (status) {
-                            StatusGlyphState.Running -> R.string.state_running
-                            StatusGlyphState.Paused -> R.string.home_status_paused
-                            StatusGlyphState.Blocked -> R.string.state_cannot_run
-                        },
-                    )
-                    StatusGlyph(
-                        state = status,
-                        modifier = Modifier.padding(vertical = 1.dp),
-                        contentDescription = description,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = subtitle,
-                        style = AppType.caption.copy(fontSize = 11.sp, lineHeight = 15.sp),
-                        color = Color.White.copy(alpha = 0.72f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Dot(
-                    color = if (running) p.brandGradientEnd else Color.White.copy(alpha = 0.45f),
-                    size = 6.dp,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = statusNote,
-                    style = AppType.caption.copy(fontSize = 11.sp),
-                    color = Color.White.copy(alpha = 0.68f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        StatusGlyph(
+            state = status,
+            width = 96.dp,
+            height = 50.dp,
+            contentDescription = description,
+        )
     }
 }
 

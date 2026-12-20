@@ -98,6 +98,40 @@ object StatsStore {
             .sortedWith(compareByDescending<Row> { it.count }.thenBy { it.packageName })
     }.getOrDefault(emptyList())
 
+    /**
+     * 今天各 App 的触发次数。
+     *
+     * 应用列表沿用最近 7 天出现过的包（今日 0 次也保留，避免某天没用就整张卡消失），
+     * 但显示的 count 只统计今天；排序按今日次数优先，其次近 7 天总量。
+     */
+    fun todayRows(ctx: Context): List<Row> = runCatching {
+        val p = prefs(ctx)
+        val valid = orderedDayKeys(WINDOW_DAYS).toSet()
+        val today = dayKey(System.currentTimeMillis())
+        val weekCounts = HashMap<String, Int>()
+        val todayCounts = HashMap<String, Int>()
+        for ((key, value) in p.all) {
+            val (day, pkg) = splitDayKey(key) ?: continue
+            if (day !in valid) continue
+            val n = (value as? Number)?.toInt() ?: 0
+            weekCounts[pkg] = (weekCounts[pkg] ?: 0) + n
+            if (day == today) todayCounts[pkg] = (todayCounts[pkg] ?: 0) + n
+        }
+        weekCounts.keys
+            .map { pkg ->
+                Row(
+                    packageName = pkg,
+                    label = p.getString(LABEL_PREFIX + pkg, null) ?: pkg,
+                    count = todayCounts[pkg] ?: 0,
+                )
+            }
+            .sortedWith(
+                compareByDescending<Row> { it.count }
+                    .thenByDescending { weekCounts[it.packageName] ?: 0 }
+                    .thenBy { it.packageName },
+            )
+    }.getOrDefault(emptyList())
+
     fun totalToday(ctx: Context): Int = dailyTotals(ctx).lastOrNull() ?: 0
 
     fun lastAt(ctx: Context): Long = runCatching {

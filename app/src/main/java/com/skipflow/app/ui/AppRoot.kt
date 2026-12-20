@@ -160,7 +160,7 @@ fun RootApp(
     // 64 = 悬浮 dock 高度，14 = 底部外边距，再留一点呼吸
     val bottomInset = 64.dp + 14.dp + navInset + 8.dp
 
-    val statsRows = remember(statsTick) { StatsStore.rows(ctx) }
+    val statsRows = remember(statsTick) { StatsStore.todayRows(ctx) }
     // 最近活动 = 最近日志（方案 §5.1 第 5 项）。只取信息级以上，避免被调试日志淹没。
     // 首页「最近活动」跟随 2 秒的 statsTick，且只在首页查询。
     val recentLogLines = remember(statsTick, route) {
@@ -228,16 +228,6 @@ fun RootApp(
                     !targetInstalled -> StatusGlyphState.Blocked
                     running -> StatusGlyphState.Running
                     else -> StatusGlyphState.Paused
-                },
-                subtitle = when {
-                    !targetInstalled -> stringResource(R.string.state_no_target)
-                    running && a11yConnected -> stringResource(
-                        R.string.state_running_connected,
-                        enabledCount,
-                    )
-                    running -> stringResource(R.string.state_running_waiting_a11y)
-                    !a11yEnabledInSettings -> stringResource(R.string.state_a11y_off)
-                    else -> stringResource(R.string.state_waiting_target)
                 },
                 permissions = listOf(
                     PermissionRow(
@@ -309,12 +299,6 @@ fun RootApp(
                 recentActivity = recentLogLines,
                 onOpenSources = { push(ROUTE_SOURCES) },
                 onOpenLog = { push(ROUTE_LOG) },
-                actionLabel = when {
-                    !targetInstalled -> null
-                    !a11yEnabledInSettings -> ctx.getString(R.string.home_cd_start)
-                    else -> null
-                },
-                onAction = { AutoPlayAccessibilityService.openSettings(ctx) },
                 onStatusClick = { AutoPlayAccessibilityService.openSettings(ctx) },
                 bottomInset = bottomInset,
             )
