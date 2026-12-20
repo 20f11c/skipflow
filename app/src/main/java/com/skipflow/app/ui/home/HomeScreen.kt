@@ -1,5 +1,11 @@
 package com.skipflow.app.ui.home
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,6 +30,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -316,6 +323,16 @@ private fun HeroCard(
             StatusGlyphState.Blocked -> R.string.state_cannot_run
         },
     )
+    val glowTransition = rememberInfiniteTransition(label = "heroGlow")
+    val glow by glowTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "heroGlowAmount",
+    )
     val shape = AppShape.hero
     Box(
         modifier = modifier
@@ -328,6 +345,33 @@ private fun HeroCard(
         Canvas(Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
+            val center = Offset(w * 0.5f, h * 0.5f)
+            if (status == StatusGlyphState.Running) {
+                val radius = w * 0.44f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            p.brandGradientEnd.copy(alpha = 0.10f + 0.09f * glow),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+            } else if (status == StatusGlyphState.Blocked) {
+                val radius = w * 0.42f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(p.warn.copy(alpha = 0.10f), Color.Transparent),
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+            }
             drawCircle(
                 color = Color.White.copy(alpha = 0.055f),
                 radius = w * 0.46f,
