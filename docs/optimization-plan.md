@@ -1,7 +1,26 @@
 # SkipFlow 优化方案
 
-> 状态：方案稿，**未改动任何代码**。本文只描述问题、证据、改造设计与验收标准，实施时按「实施批次」逐项落地。
+> 状态：原方案稿正文保留为历史证据与设计基准；**部分 P0 项已在当前代码与 CI 落地**，详见下方「当前落地状态核对」。
 > 范围：`core/rules`、`app`、`capture` 三个模块与 CI/发布链路。不改变判定阈值、规则语义与动作类型的前提下做优化；确需调整语义的地方单独标注。
+
+### 当前落地状态核对（2026-12-21）
+
+> 按仓库当前代码与 `.github/workflows/` 核对；以下仅记录已确认事实，不重写下文历史证据。
+
+| 项 | 状态 | 当前依据 |
+|---|---|---|
+| A1 规则包密码学验签 | 已落地 | `core/rules/.../RuleSignature.kt`（`SHA256withECDSA` P-256）及 `RuleSignatureTest.kt` |
+| A2 目标包授权与 `skipGuardrails` | 部分落地 | 本地包名授权已落地（`app/.../rules/TargetGrantStore.kt`、`RuleEngine.kt:487`、`SubscriptionController.kt`、`AppRoot.kt:541`）；`skipGuardrails` 在 `RuleGuardrails.kt:43-44` 仍由规则字段直接控制 |
+| A3 更新包身份校验 | 已落地 | 主 App 与 capture `Updater.kt` 均已校验 `packageName` 与 `GET_SIGNING_CERTIFICATES` SHA-256 指纹 |
+| 更新包文件提交失败判定 | 已落地 | 两个 `Updater.kt` 共用本模块 `commitDownloadedApk`，检查删除/改名/最终文件长度；app 与 capture 均有失败路径测试 |
+| D1 CI 执行 core/app/capture 单测 | 已落地 | `android.yml` 执行 `:core:rules:test :app:testDebugUnitTest :capture:testDebugUnitTest` |
+| D2 签名校验不吞退出码 | 已落地 | `android.yml:128,180` 与 `capture-compile.yml:62` 均已直接执行 `apksigner verify --print-certs` |
+| B1 规则编译移出主线程 | 待办 | `RuleEngine.kt` 已有 `@Volatile` 快路径，但失效/过期后仍同步编译 |
+| 主线程 `LogDb.query` / `flush()` | 待办 | `AppRoot.kt:166` 仍在主线程调用 `DevLog.query`，且 `LogDb.kt:117,161` 同步调用 `flush()` |
+| `SafeRegex` ReDoS 加固 | 已落地 | `SafeRegex.kt` 拒绝相邻重叠量词/重复点量词/超大重复上界；`SafeRegexTest` 有恶意样例与官方规则兼容用例 |
+| `capture` 单测 / `lint` / `detekt` | 部分落地 | capture 已有 APK 文件提交失败路径单测并在 Android CI 执行；lint / detekt 和采集状态机覆盖仍待补 |
+| Android CI 非构建文件过滤 | 已落地 | `android.yml` push 与 pull request 对 `site/**`、`docs/**`、`**.md` 使用 `paths-ignore` |
+| 规则版本引用校验 | 已落地 | `scripts/check_rule_versions.py` 对照 `rules/*.json` 检查 README 与官网；独立轻量 workflow 监听相关文件 |
 
 ---
 

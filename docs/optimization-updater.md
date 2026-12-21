@@ -1,10 +1,20 @@
 # 优化方案二：APK 更新链路可靠性与完整性（P0）
 
-> 状态：方案稿，仅描述设计、实施顺序与验收标准，不包含业务代码改动。
+> 状态：原方案稿正文保留为设计基准；**包名与签名证书指纹校验等项已落地**，部分可靠性项仍在推进中，详见下方「当前落地状态核对」。
 >
 > 范围：主应用 `app`、采集器 `capture`、两者的应用内更新界面，以及 GitHub Actions 发布链路。
 >
 > 核心原则：**先证明下载物就是要发布的那一个版本，再拉起系统安装器；任何失败都不能被展示成成功或“已是最新”。**
+
+### 当前落地状态核对（2026-12-21）
+
+| 项 | 状态 | 当前依据 |
+|---|---|---|
+| 下载包 `packageName` 校验 | 已落地 | 主 App `Updater.kt:358` 与 capture `Updater.kt:232` 均已比对 `archiveInfo.packageName` |
+| 签名证书 SHA-256 指纹校验 | 已落地 | 主 App `Updater.kt:346,386-400` 与 capture `Updater.kt:222,245-259` 均已实现 API 28 前后兼容校验 |
+| CI `apksigner` 验签 | 已落地 | `android.yml:128,180` 与 `capture-compile.yml:62` 均直接执行 `apksigner verify --print-certs` |
+| 旧 APK 删除与文件提交返回值校验 | 已落地 | 主 App/capture 的 `commitDownloadedApk` 严格检查删除和 `renameTo` 结果、提交后文件长度；两个模块均有替换失败/目标删除失败单测，Android CI 执行 |
+| 独立结构化更新清单 / 完整并发与状态模型 | 待办 | 可按正文设计继续演进 |
 
 ---
 

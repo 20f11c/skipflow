@@ -5,7 +5,16 @@ on:
   # dev  = 日常调试（构建后覆盖发布到 debug release）
   push:
     branches: [main, dev]
+    # Website/docs-only commits do not change the Android artifacts.
+    paths-ignore:
+      - 'site/**'
+      - 'docs/**'
+      - '**.md'
   pull_request:
+    paths-ignore:
+      - 'site/**'
+      - 'docs/**'
+      - '**.md'
   workflow_dispatch:
 
 concurrency:
@@ -94,8 +103,8 @@ jobs:
       # 编出来的包是「能跑但行为错」，比编不过更危险。
       # 必须显式带上 :core:rules:test —— core 是 kotlin-jvm 模块，
       # testDebugUnitTest 不会覆盖它（方案 D1）。
-      - name: Run unit tests (core + app)
-        run: gradle :core:rules:test :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Run unit tests (core + app + capture)
+        run: gradle :core:rules:test :app:testDebugUnitTest :capture:testDebugUnitTest --no-daemon --stacktrace
 
       # 规则资产门禁：rules/ 与 assets/ 必须逐字节一致，且 .sig 能被公钥验证。
       # 用 openssl 做独立校验，避免只靠 App 内验签（CI 要在打包前就发现问题）。

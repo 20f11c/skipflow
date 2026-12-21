@@ -317,11 +317,8 @@ object Updater {
                 return@withContext
             }
 
-            runCatching {
-                if (finalFile.exists()) finalFile.delete()
-                partFile.renameTo(finalFile)
-            }
-            if (!finalFile.exists()) {
+            if (!commitDownloadedApk(partFile, finalFile)) {
+                runCatching { partFile.delete() }
                 onResult(DownloadResult.Failed("保存失败"))
                 return@withContext
             }
@@ -432,4 +429,17 @@ object Updater {
         }
         ctx.startActivity(intent)
     }
+}
+
+/** Commit a verified download only when replacement and rename both succeed. */
+internal fun commitDownloadedApk(partFile: File, finalFile: File): Boolean {
+    if (!partFile.isFile) return false
+    val expectedLength = partFile.length()
+    if (expectedLength <= 0L) return false
+    if (finalFile.exists() && !finalFile.delete()) return false
+    if (!partFile.renameTo(finalFile)) return false
+
+    val committed = finalFile.isFile && finalFile.length() == expectedLength && !partFile.exists()
+    if (!committed) runCatching { finalFile.delete() }
+    return committed
 }
