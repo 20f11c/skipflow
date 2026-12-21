@@ -72,7 +72,17 @@ fun RootApp(
     onThemeModeChange: (ThemeMode) -> Unit,
 ) {
     val ctx = LocalContext.current
-    var stack by rememberSaveable { mutableStateOf(arrayListOf(routeFor(initialExtra))) }
+    var stack by rememberSaveable {
+        val initialRoute = routeFor(initialExtra)
+        val initialStack = if (
+            initialRoute == ROUTE_HOME || initialRoute == ROUTE_SOURCES || initialRoute == ROUTE_SETTINGS
+        ) {
+            arrayListOf(initialRoute)
+        } else {
+            arrayListOf(ROUTE_HOME, initialRoute)
+        }
+        mutableStateOf(initialStack)
+    }
     val route = stack.last()
     val tab = tabOf(route)
 
@@ -154,24 +164,58 @@ fun RootApp(
     var logCount by remember { mutableLongStateOf(0L) }
 
     val enabledCount = subscriptions.count { it.enabled }
-    val running = a11yConnected
+    val hasEnabledSources = enabledCount > 0
+    val homeStatus = when {
+        !targetInstalled -> StatusGlyphState.Blocked
+        !hasEnabledSources -> StatusGlyphState.Paused
+        a11yConnected -> StatusGlyphState.Running
+        else -> StatusGlyphState.Paused
+    }
+    val running = homeStatus == StatusGlyphState.Running
     val p = LocalPalette.current
 
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // 64 = 悬浮 dock 高度，14 = 底部外边距，再留一点呼吸
-    val bottomInset = 64.dp + 14.dp + navInset + 8.dp
+    val isPrimaryRoute = route == ROUTE_HOME || route == ROUTE_SOURCES || route == ROUTE_SETTINGS
+    val showBottomNav = stack.size <= 1 && isPrimaryRoute
+    // 根 tab 为悬浮 dock 留空间；二级页只留系统导航栏与内容呼吸区。
+    val bottomInset = if (showBottomNav) 64.dp + 14.dp + navInset + 8.dp else navInset + 16.dp
 
     val statsRows = remember(statsTick) { StatsStore.todayRows(ctx) }
     // 最近活动 = 最近日志（方案 §5.1 第 5 项）。只取信息级以上，避免被调试日志淹没。
     // 首页「最近活动」跟随 2 秒的 statsTick，且只在首页查询。
     val recentLogLines = remember(statsTick, route) {
         if (route != ROUTE_HOME) emptyList()
-        else DevLog.query(limit = 3, minLevel = 'I')
-            .map { "${relativeTime(it.at)} · ${it.message.take(28)}" }
+        else DevLog.query(limit = 12, minLevel = 'I', keyword = "[scan]")
+            .asSequence()
+            // [a11y] 镜像记录不带 [scan]，因此首页只查询 scan 类日志。
+            .mapNotNull { entry ->
+                val raw = entry.message.lineSequence().firstOrNull()?.trim().orEmpty()
+                if (raw.isBlank()) return@mapNotNull null
+                val category = Regex("^\\[([^]]+)]\\s*").find(raw)?.groupValues?.getOrNull(1)
+                val body = raw.replaceFirst(Regex("^\\[[^]]+]\\s*"), "").trim()
+                if (!category.equals("scan", ignoreCase = true)) return@mapNotNull null
+                val summary = when {
+                    body.startsWith("已执行:") ->
+                        ctx.getString(R.string.home_activity_skipped, body.substringAfter(':').trim())
+                    body == "动作执行失败" -> ctx.getString(R.string.home_activity_failed)
+                    else -> return@mapNotNull null
+                }
+                "${relativeTime(entry.at)} · $summary"
+            }
+            .take(3)
+            .toList()
     }
     val dailyTotals = remember(statsTick) { StatsStore.dailyTotals(ctx) }
     val totalToday = dailyTotals.lastOrNull() ?: 0
     val lastAt = remember(statsTick) { StatsStore.lastAt(ctx) }
+
+    val homeSubtitle = when {
+        !targetInstalled -> stringResource(R.string.state_no_target)
+        !hasEnabledSources -> stringResource(R.string.rule_summary_none)
+        a11yConnected -> stringResource(R.string.home_caption_connected, enabledCount)
+        !a11yEnabledInSettings -> stringResource(R.string.state_a11y_off)
+        else -> stringResource(R.string.state_running_waiting_a11y)
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -225,15 +269,8 @@ fun RootApp(
         when {
             route == ROUTE_HOME -> HomeScreen(
                 running = running,
-                status = when {
-                    !targetInstalled -> StatusGlyphState.Blocked
-                    running -> StatusGlyphState.Running
-                    else -> StatusGlyphState.Paused
-                },
-                subtitle = stringResource(
-                    if (a11yConnected) R.string.home_caption_connected else R.string.home_caption_disconnected,
-                    enabledCount,
-                ),
+                status = homeStatus,
+                subtitle = homeSubtitle,
                 permissions = listOf(
                     PermissionRow(
                         title = stringResource(R.string.perm_battery),
@@ -306,6 +343,17 @@ fun RootApp(
                 onOpenLog = { push(ROUTE_LOG) },
                 onStatusClick = { AutoPlayAccessibilityService.openSettings(ctx) },
                 bottomInset = bottomInset,
+                a11yConnected = a11yConnected,
+                statusActionLabel = if (targetInstalled && !hasEnabledSources) {
+                    stringResource(R.string.rule_go_subscribe)
+                } else {
+                    null
+                },
+                onStatusAction = if (targetInstalled && !hasEnabledSources) {
+                    { navigateTo(ROUTE_SOURCES) }
+                } else {
+                    null
+                },
             )
 
             route == ROUTE_SOURCES -> SubscribeScreen(
@@ -566,11 +614,13 @@ fun RootApp(
                 .padding(bottom = bottomInset),
         )
 
-        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-            BottomNav(
-                current = tab,
-                onSelect = { navigateTo(routeOf(it)) },
-            )
+        if (showBottomNav) {
+            Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                BottomNav(
+                    current = tab,
+                    onSelect = { navigateTo(routeOf(it)) },
+                )
+            }
         }
 
         RewardSheet(visible = showReward, onDismiss = { showReward = false })

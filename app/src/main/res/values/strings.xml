@@ -80,6 +80,8 @@
     <string name="home_guard_start">点击开启无障碍服务</string>
     <string name="home_caption_connected">无障碍已连接 · %1$d 个规则生效中</string>
     <string name="home_caption_disconnected">无障碍未连接 · %1$d 个规则已启用</string>
+    <string name="home_activity_skipped">已跳过：%1$s</string>
+    <string name="home_activity_failed">自动处理未完成</string>
     <string name="home_kicker">AUTOMATION · 自动化</string>
     <string name="home_status_running">运行中</string>
     <string name="home_status_paused">已暂停</string>

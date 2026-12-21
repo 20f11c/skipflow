@@ -272,20 +272,23 @@ internal fun SmallSourceTile(
             chipBg = p.tintSoft
         }
         else -> {
-            val first = pkg?.switches?.firstOrNull()
-            if (first != null) {
-                val on = states[first.id] ?: first.defaultOn
-                chipText = first.label
-                chipFg = if (on) p.tintText else p.inkMuted
-                chipBg = if (on) p.tintSoft else p.sunken
+            if (official) {
+                // 官方内置源始终显式标为「官方规则」，避免被首个开关文案盖住而像第三方源。
+                chipText = stringResource(R.string.source_official)
+                chipFg = p.success
+                chipBg = p.successSoft
             } else {
-                chipText = if (official) {
-                    stringResource(R.string.source_official)
+                val first = pkg?.switches?.firstOrNull()
+                if (first != null) {
+                    val on = states[first.id] ?: first.defaultOn
+                    chipText = first.label
+                    chipFg = if (on) p.tintText else p.inkMuted
+                    chipBg = if (on) p.tintSoft else p.sunken
                 } else {
-                    stringResource(R.string.source_third_party)
+                    chipText = stringResource(R.string.source_third_party)
+                    chipFg = p.inkSoft
+                    chipBg = p.sunken
                 }
-                chipFg = if (official) p.success else p.inkSoft
-                chipBg = if (official) p.successSoft else p.sunken
             }
         }
     }
@@ -319,7 +322,7 @@ internal fun SmallSourceTile(
             text = sourceMetaShort(ctx, sub, pkg),
             style = AppType.caption,
             color = p.inkMuted,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.weight(1f))
