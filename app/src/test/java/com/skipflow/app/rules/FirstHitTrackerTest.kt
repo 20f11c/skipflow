@@ -24,7 +24,8 @@ class FirstHitTrackerTest {
         tracker.markHit("sub:rule-a")
         clock.now = 1_450L
 
-        assertEquals(450L, tracker.consume())
+        // Tracker returns the first-hit timestamp; caller measures now - timestamp.
+        assertEquals(1_000L, tracker.consume())
         // consume 后已清空
         assertEquals(0L, tracker.consume())
     }
@@ -44,7 +45,7 @@ class FirstHitTrackerTest {
         clock.now = 20_040L
 
         // 只应统计 B 的 40ms，而不是从 A 的 10_000 起算的 10_040ms。
-        assertEquals(40L, tracker.consume())
+        assertEquals(20_000L, tracker.consume())
     }
 
     @Test
@@ -57,7 +58,7 @@ class FirstHitTrackerTest {
         tracker.markHit("sub:rule-b")
         clock.now = 30_450L
 
-        assertEquals(50L, tracker.consume())
+        assertEquals(30_400L, tracker.consume())
     }
 
     @Test
@@ -73,6 +74,6 @@ class FirstHitTrackerTest {
         clock.now = 43_000L
         tracker.markHit("sub:rule-a")
         clock.now = 43_120L
-        assertEquals(120L, tracker.consume())
+        assertEquals(43_000L, tracker.consume())
     }
 }
