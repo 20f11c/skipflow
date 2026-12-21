@@ -43,23 +43,31 @@
   });
   const introSection = document.querySelector("#intro");
   if (introSection) navSections.unshift({ link: null, section: introSection });
-  if (hasObserver && navSections.length) {
-    const navObserver = new IntersectionObserver((entries) => {
-      const current = entries
-        .filter((entry) => entry.isIntersecting)
-        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-      if (!current) return;
-      navSections.forEach(({ link, section }) => {
-        const active = section === current.target;
-        if (!link) return;
-        const currentLink = active && current.target !== introSection;
-        link.classList.toggle("is-active", currentLink);
-        if (currentLink) link.setAttribute("aria-current", "location");
-        else link.removeAttribute("aria-current");
-      });
-    }, { threshold: [0.12, 0.3, 0.55], rootMargin: "-20% 0px -55% 0px" });
-    navSections.forEach(({ section }) => navObserver.observe(section));
-  }
+  const syncActiveNav = () => {
+    const markerY = Math.min(window.innerHeight * 0.32, 260);
+    const currentSection = navSections.find(({ section }) => {
+      const rect = section.getBoundingClientRect();
+      return rect.top <= markerY && rect.bottom > markerY;
+    })?.section;
+    navSections.forEach(({ link, section }) => {
+      if (!link) return;
+      const active = section === currentSection;
+      link.classList.toggle("is-active", active);
+      if (active) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
+  };
+  let navFrame = 0;
+  const scheduleNavSync = () => {
+    if (navFrame) return;
+    navFrame = window.requestAnimationFrame(() => {
+      navFrame = 0;
+      syncActiveNav();
+    });
+  };
+  window.addEventListener("scroll", scheduleNavSync, { passive: true });
+  window.addEventListener("resize", scheduleNavSync, { passive: true });
+  syncActiveNav();
 
   // Animate numeric facts once, without changing their meaning or suffix.
   const counters = [...document.querySelectorAll("[data-count]")];
@@ -92,6 +100,63 @@
     }, { threshold: 0.6 });
     counters.forEach((item) => counterObserver.observe(item));
   }
+
+  // Implement the standard roving-tabindex pattern for all interactive tab sets.
+  const tablists = [...document.querySelectorAll('[role="tablist"]')];
+  tablists.forEach((tablist) => {
+    const tabs = [...tablist.querySelectorAll('[role="tab"]')]
+      .filter((tab) => tab.closest('[role="tablist"]') === tablist);
+    if (!tabs.length) return;
+
+    const panelIds = [...new Set(tabs.flatMap((tab) =>
+      (tab.getAttribute("aria-controls") || "").split(/\s+/).filter(Boolean)))];
+    const sharedPanelIds = new Set(panelIds.filter((id) =>
+      tabs.filter((tab) => (tab.getAttribute("aria-controls") || "").split(/\s+/).includes(id)).length > 1));
+    const selectTab = (selectedTab) => {
+      tabs.forEach((tab) => {
+        const selected = tab === selectedTab;
+        tab.setAttribute("aria-selected", String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+      });
+      const selectedPanelIds = new Set((selectedTab.getAttribute("aria-controls") || "").split(/\s+/).filter(Boolean));
+      panelIds.forEach((id) => {
+        const panel = document.getElementById(id);
+        if (!panel || panel.getAttribute("role") !== "tabpanel") return;
+        const selected = selectedPanelIds.has(id);
+        panel.setAttribute("aria-hidden", String(!selected));
+        if (!sharedPanelIds.has(id)) {
+          if (selected) panel.removeAttribute("hidden");
+          else panel.setAttribute("hidden", "");
+        }
+        if (selected) panel.setAttribute("aria-labelledby", selectedTab.id);
+      });
+    };
+
+    const initiallySelected = tabs.find((tab) => tab.getAttribute("aria-selected") === "true") || tabs[0];
+    selectTab(initiallySelected);
+    tablist.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target.closest('[role="tab"]') : null;
+      if (target && tabs.includes(target)) selectTab(target);
+    });
+    tablist.addEventListener("keydown", (event) => {
+      const target = event.target instanceof Element ? event.target.closest('[role="tab"]') : null;
+      const current = tabs.indexOf(target);
+      if (current < 0) return;
+      const vertical = tablist.getAttribute("aria-orientation") === "vertical";
+      const rtl = !vertical && getComputedStyle(tablist).direction === "rtl";
+      let next = current;
+      if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      else if ((vertical && event.key === "ArrowDown") || (!vertical && event.key === (rtl ? "ArrowLeft" : "ArrowRight"))) {
+        next = (current + 1) % tabs.length;
+      } else if ((vertical && event.key === "ArrowUp") || (!vertical && event.key === (rtl ? "ArrowRight" : "ArrowLeft"))) {
+        next = (current - 1 + tabs.length) % tabs.length;
+      } else return;
+      event.preventDefault();
+      tabs[next].focus();
+      tabs[next].click();
+    });
+  });
 
   // Pointer effects are decorative and are disabled for reduced motion / touch.
   const finePointer = window.matchMedia?.("(hover: hover) and (pointer: fine)").matches ?? false;
@@ -314,20 +379,31 @@
   const stars = [];
   let canvasWidth = 0;
   let canvasHeight = 0;
+  let canvasDpr = 0;
   let canvasVisible = false;
   let frame = 0;
 
   const resizeStars = () => {
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    canvasWidth = Math.max(1, rect.width);
-    canvasHeight = Math.max(1, rect.height);
+    const nextWidth = Math.max(1, rect.width);
+    const nextHeight = Math.max(1, rect.height);
+    if (Math.abs(nextWidth - canvasWidth) < 1 && Math.abs(nextHeight - canvasHeight) < 1 && dpr === canvasDpr) return;
+    const scaleX = canvasWidth > 0 ? nextWidth / canvasWidth : 1;
+    const scaleY = canvasHeight > 0 ? nextHeight / canvasHeight : 1;
+    canvasWidth = nextWidth;
+    canvasHeight = nextHeight;
+    canvasDpr = dpr;
     canvas.width = Math.round(canvasWidth * dpr);
     canvas.height = Math.round(canvasHeight * dpr);
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    stars.length = 0;
     const count = Math.min(38, Math.max(18, Math.round((canvasWidth * canvasHeight) / 42000)));
-    for (let i = 0; i < count; i += 1) {
+    stars.forEach((star) => {
+      star.x = Math.min(canvasWidth, Math.max(0, star.x * scaleX));
+      star.y = Math.min(canvasHeight, Math.max(0, star.y * scaleY));
+    });
+    stars.length = Math.min(stars.length, count);
+    while (stars.length < count) {
       stars.push({
         x: Math.random() * canvasWidth,
         y: Math.random() * canvasHeight,
@@ -382,5 +458,8 @@
       canvasVisible ? startStars() : stopStars();
     });
     canvasObserver.observe(canvas);
+  } else {
+    canvasVisible = true;
+    startStars();
   }
 })();

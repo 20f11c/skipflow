@@ -1635,6 +1635,20 @@ main, footer { position: relative; z-index: 1; }
 }
 .sf-shield-fallback strong { color: #fff; }
 
+.sf-noscript-note {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px dashed var(--line-2);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .025);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.sf-console > noscript .sf-noscript-note {
+  margin: 0 clamp(18px, 2.8vw, 32px) clamp(18px, 2.8vw, 32px);
+}
+
 /* ---------- 13. 上手时间轴 ---------- */
 .sf-launch {
   background: radial-gradient(820px 460px at 78% 18%, rgba(79, 244, 255, .055), transparent 68%);

@@ -8,6 +8,34 @@
 <meta name="theme-color" content="#04060a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230b1220'/%3E%3Cpath d='M10 9l14 7-14 7V9z' fill='%233df2ff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/site.css">
+<noscript>
+<style>
+  .sf-stars, .sf-console-tabs, .sf-replay, .sf-shot-list, .sf-shield-pills { display: none !important; }
+  .sf-theater-grid { grid-template-columns: 1fr; }
+  .sf-theater-stage {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    padding: 20px;
+    min-height: 0;
+  }
+  .sf-shot-panel {
+    position: static !important;
+    display: flex !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    translate: none !important;
+    scale: none !important;
+    padding: 12px;
+    pointer-events: auto !important;
+  }
+  .sf-shot-panel img { max-width: 100%; height: auto; }
+  .sf-shield-board { grid-template-columns: 1fr; }
+  @media (max-width: 640px) {
+    .sf-theater-stage { grid-template-columns: 1fr; }
+  }
+</style>
+</noscript>
 </head>
 <body class="sf-root">
 <a class="sf-skip" href="#content">跳到主要内容</a>
@@ -157,14 +185,14 @@
         <div class="sf-console-bar">
           <div class="sf-console-dots" aria-hidden="true"><i></i><i></i><i></i></div>
           <div class="sf-console-tabs" role="tablist" aria-label="判定场景">
-            <button type="button" class="sf-tab is-active" role="tab" aria-selected="true" data-scenario-btn="ad">信息流广告</button>
-            <button type="button" class="sf-tab" role="tab" aria-selected="false" data-scenario-btn="next">片尾续播</button>
-            <button type="button" class="sf-tab" role="tab" aria-selected="false" data-scenario-btn="drama">正剧播放中</button>
+            <button type="button" id="sf-scenario-tab-ad" class="sf-tab is-active" role="tab" aria-selected="true" aria-controls="sf-scenario-panel" tabindex="0" data-scenario-btn="ad">信息流广告</button>
+            <button type="button" id="sf-scenario-tab-next" class="sf-tab" role="tab" aria-selected="false" aria-controls="sf-scenario-panel" tabindex="-1" data-scenario-btn="next">片尾续播</button>
+            <button type="button" id="sf-scenario-tab-drama" class="sf-tab" role="tab" aria-selected="false" aria-controls="sf-scenario-panel" tabindex="-1" data-scenario-btn="drama">正剧播放中</button>
           </div>
           <button type="button" class="sf-replay" data-sim-replay aria-label="重放判定动画">重放</button>
         </div>
 
-        <div class="sf-pipeline" data-sim-stage="ad">
+        <div id="sf-scenario-panel" class="sf-pipeline" role="tabpanel" aria-labelledby="sf-scenario-tab-ad" tabindex="0" data-sim-stage="ad">
           <div class="sf-pipe-node is-done" data-sim-step="1">
             <span class="sf-pipe-idx">01 · 读取</span>
             <h3>无障碍节点树</h3>
@@ -193,6 +221,9 @@
             <span class="sf-action-note" data-sim-log>记录已写入本机日志，等待下一帧确认</span>
           </div>
         </div>
+        <noscript>
+          <p class="sf-noscript-note">当前未启用 JavaScript，默认展示「信息流广告」静态判定示例；开启脚本后可切换「片尾续播」「正剧播放中」并重放流程。</p>
+        </noscript>
       </div>
     </div>
   </section>
@@ -207,29 +238,29 @@
       </div>
 
       <div class="sf-theater-grid">
-        <div class="sf-shot-list" role="tablist" aria-label="界面切换" data-reveal="left">
-          <button type="button" class="sf-shot-tab is-active" role="tab" aria-selected="true" data-shot-tab="0">
+        <div class="sf-shot-list" role="tablist" aria-label="界面切换" aria-orientation="vertical" data-reveal="left">
+          <button type="button" id="sf-shot-tab-0" class="sf-shot-tab is-active" role="tab" aria-selected="true" aria-controls="sf-shot-panel-0" tabindex="0" data-shot-tab="0">
             <span class="sf-shot-num">01</span>
             <div>
               <strong>首页总览</strong>
               <p>实时运行状态、今日跳过次数、近 7 天数据与受保护应用一览。</p>
             </div>
           </button>
-          <button type="button" class="sf-shot-tab" role="tab" aria-selected="false" data-shot-tab="1">
+          <button type="button" id="sf-shot-tab-1" class="sf-shot-tab" role="tab" aria-selected="false" aria-controls="sf-shot-panel-1" tabindex="-1" data-shot-tab="1">
             <span class="sf-shot-num">02</span>
             <div>
               <strong>规则订阅</strong>
               <p>官方内置规则版本号与独立开关，支持添加自定义 HTTPS 规则源。</p>
             </div>
           </button>
-          <button type="button" class="sf-shot-tab" role="tab" aria-selected="false" data-shot-tab="2">
+          <button type="button" id="sf-shot-tab-2" class="sf-shot-tab" role="tab" aria-selected="false" aria-controls="sf-shot-panel-2" tabindex="-1" data-shot-tab="2">
             <span class="sf-shot-num">03</span>
             <div>
               <strong>系统设置</strong>
               <p>外观主题与运行选项集中管理，减少打扰与误触。</p>
             </div>
           </button>
-          <button type="button" class="sf-shot-tab" role="tab" aria-selected="false" data-shot-tab="3">
+          <button type="button" id="sf-shot-tab-3" class="sf-shot-tab" role="tab" aria-selected="false" aria-controls="sf-shot-panel-3" tabindex="-1" data-shot-tab="3">
             <span class="sf-shot-num">04</span>
             <div>
               <strong>本机日志</strong>
@@ -240,24 +271,27 @@
 
         <div class="sf-theater-stage" data-spotlight data-reveal="right">
           <div class="sf-theater-glow" aria-hidden="true"></div>
-          <figure class="sf-shot-panel is-active" data-shot-panel="0">
+          <figure id="sf-shot-panel-0" class="sf-shot-panel is-active" role="tabpanel" aria-labelledby="sf-shot-tab-0" tabindex="0" data-shot-panel="0">
             <img src="assets/screen-home.webp" alt="SkipFlow 首页" width="540" height="1346" loading="lazy">
             <figcaption>首页 · 运行状态与统计</figcaption>
           </figure>
-          <figure class="sf-shot-panel" data-shot-panel="1">
+          <figure id="sf-shot-panel-1" class="sf-shot-panel" role="tabpanel" aria-labelledby="sf-shot-tab-1" tabindex="0" data-shot-panel="1">
             <img src="assets/screen-subscribe.webp" alt="SkipFlow 规则订阅" width="540" height="1188" loading="lazy">
             <figcaption>规则订阅 · 版本与开关</figcaption>
           </figure>
-          <figure class="sf-shot-panel" data-shot-panel="2">
+          <figure id="sf-shot-panel-2" class="sf-shot-panel" role="tabpanel" aria-labelledby="sf-shot-tab-2" tabindex="0" data-shot-panel="2">
             <img src="assets/screen-settings.webp" alt="SkipFlow 设置" width="540" height="1482" loading="lazy">
             <figcaption>设置 · 外观与运行选项</figcaption>
           </figure>
-          <figure class="sf-shot-panel" data-shot-panel="3">
+          <figure id="sf-shot-panel-3" class="sf-shot-panel" role="tabpanel" aria-labelledby="sf-shot-tab-3" tabindex="0" data-shot-panel="3">
             <img src="assets/screen-logs.webp" alt="SkipFlow 运行日志" width="540" height="1188" loading="lazy">
             <figcaption>运行日志 · 本机记录与筛选</figcaption>
           </figure>
         </div>
       </div>
+      <noscript>
+        <p class="sf-noscript-note">当前未启用 JavaScript，已平铺展示全部 4 张真机截图。</p>
+      </noscript>
     </div>
   </section>
 
@@ -334,15 +368,15 @@
 
       <div class="sf-shield-board" data-spotlight data-reveal="up" style="--d:80ms">
         <div class="sf-shield-pills" role="tablist" aria-label="安全护栏列表">
-          <button type="button" class="sf-shield-btn is-active" role="tab" aria-selected="true" data-guard-btn="0">01 包名闸门</button>
-          <button type="button" class="sf-shield-btn" role="tab" aria-selected="false" data-guard-btn="1">02 超大目标不点</button>
-          <button type="button" class="sf-shield-btn" role="tab" aria-selected="false" data-guard-btn="2">03 正剧保护</button>
-          <button type="button" class="sf-shield-btn" role="tab" aria-selected="false" data-guard-btn="3">04 倒计时等待</button>
-          <button type="button" class="sf-shield-btn" role="tab" aria-selected="false" data-guard-btn="4">05 横屏只点不划</button>
-          <button type="button" class="sf-shield-btn" role="tab" aria-selected="false" data-guard-btn="5">06 动作限流</button>
-          <button type="button" class="sf-shield-btn" role="tab" aria-selected="false" data-guard-btn="6">07 未知页面不动</button>
+          <button type="button" id="sf-guard-tab-0" class="sf-shield-btn is-active" role="tab" aria-selected="true" aria-controls="sf-guard-panel" tabindex="0" data-guard-btn="0">01 包名闸门</button>
+          <button type="button" id="sf-guard-tab-1" class="sf-shield-btn" role="tab" aria-selected="false" aria-controls="sf-guard-panel" tabindex="-1" data-guard-btn="1">02 超大目标不点</button>
+          <button type="button" id="sf-guard-tab-2" class="sf-shield-btn" role="tab" aria-selected="false" aria-controls="sf-guard-panel" tabindex="-1" data-guard-btn="2">03 正剧保护</button>
+          <button type="button" id="sf-guard-tab-3" class="sf-shield-btn" role="tab" aria-selected="false" aria-controls="sf-guard-panel" tabindex="-1" data-guard-btn="3">04 倒计时等待</button>
+          <button type="button" id="sf-guard-tab-4" class="sf-shield-btn" role="tab" aria-selected="false" aria-controls="sf-guard-panel" tabindex="-1" data-guard-btn="4">05 横屏只点不划</button>
+          <button type="button" id="sf-guard-tab-5" class="sf-shield-btn" role="tab" aria-selected="false" aria-controls="sf-guard-panel" tabindex="-1" data-guard-btn="5">06 动作限流</button>
+          <button type="button" id="sf-guard-tab-6" class="sf-shield-btn" role="tab" aria-selected="false" aria-controls="sf-guard-panel" tabindex="-1" data-guard-btn="6">07 未知页面不动</button>
         </div>
-        <div class="sf-shield-readout" data-guard-detail aria-live="polite">
+        <div id="sf-guard-panel" class="sf-shield-readout" role="tabpanel" aria-labelledby="sf-guard-tab-0" tabindex="0" data-guard-detail aria-live="polite">
           <span class="sf-shield-state">ENGINE LOCK · 已硬编码</span>
           <h3 data-guard-title>包名闸门</h3>
           <p data-guard-desc>仅当前台应用属于已订阅的规则包名时，引擎才会进入判定流程；切回系统桌面、聊天或支付应用时自动静默。</p>
