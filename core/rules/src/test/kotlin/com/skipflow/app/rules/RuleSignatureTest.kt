@@ -20,6 +20,11 @@ class RuleSignatureTest {
     private val validSig =
         "MEUCIQD47iDFVZPXbeDo45mOuC+v5YAzxeIMNADQB3J7l6JS5QIgf7oUmmluJ6+i2VCRNY5Lu69Mz2qwFOh9P9w1Uv9FeM0="
 
+    /** 2026-12-22 轮换后的新私钥签发的测试向量（过渡期新旧公钥都接受）。 */
+    private val rotatedMessage = "skipflow-rule-signature-test-vector-v2"
+    private val rotatedSig =
+        "MEUCIQDF0VRko9/0qkp61UzXJhCl5GWUgUR2kAUIQH2U9srNkgIgUPrxM7iH+lmeocagZUzpdBD1zlodM8/DGjFMfpll/GQ="
+
     @Test
     fun validSignatureVerifies() {
         assertTrue(RuleSignature.verifyOfficial(validMessage, validSig))
@@ -47,5 +52,15 @@ class RuleSignatureTest {
     fun base64WithWhitespaceIsAccepted() {
         // sidecar 文件末尾带换行，验签前应 trim 并忽略空白
         assertTrue(RuleSignature.verifyOfficial(validMessage, "  $validSig\n"))
+    }
+
+    @Test
+    fun rotatedOfficialKeyVerifies() {
+        assertTrue(RuleSignature.verifyOfficial(rotatedMessage, rotatedSig))
+    }
+
+    @Test
+    fun rotatedKeySignatureRejectsTamperedMessage() {
+        assertFalse(RuleSignature.verifyOfficial(rotatedMessage + "-tampered", rotatedSig))
     }
 }

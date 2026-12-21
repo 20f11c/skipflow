@@ -33,14 +33,28 @@ object RuleSignature {
 
     /** 官方验签公钥（ECDSA P-256，SPKI DER）。与发布端私钥配对。 */
     private const val OFFICIAL_PUB_DER_B64 =
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPVBBUnmj0u8rRPwR2x3UD2bRQLMcuhEML4jef4aa" +
+            "hZL/Aiz849f4Z6NlkCyLjhfnkMIEycg/2OueUO49Bc3KtQ=="
+
+    /**
+     * 轮换前的官方验签公钥（2026-12-22 前使用）。
+     *
+     * 过渡期同时信任新旧两把公钥：
+     * - 旧版客户端仍按旧公钥校验旧签名规则（已经安装的 App 不受影响）；
+     * - 新版客户端可继续校验仍为旧签名的历史规则，也能校验新私钥签发的规则。
+     * 等旧版本客户端退出后，可在后续版本移除这一常量。
+     */
+    private const val LEGACY_OFFICIAL_PUB_DER_B64 =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEuayk6GtE5619juyKXlyP75IQwMOLhsGDH+" +
             "ZpAG3PJPLfEqRCVlyThKOFOiPxvFKCJUkEWl6YaKs2qDMAtLMgsQ=="
 
-    private val officialKey: PublicKey? by lazy {
-        runCatching {
-            KeyFactory.getInstance("EC")
-                .generatePublic(X509EncodedKeySpec(decodeBase64(OFFICIAL_PUB_DER_B64)))
-        }.getOrNull()
+    private val officialKeys: List<PublicKey> by lazy {
+        listOf(OFFICIAL_PUB_DER_B64, LEGACY_OFFICIAL_PUB_DER_B64).mapNotNull { encoded ->
+            runCatching {
+                KeyFactory.getInstance("EC")
+                    .generatePublic(X509EncodedKeySpec(decodeBase64(encoded)))
+            }.getOrNull()
+        }
     }
 
     /**
@@ -48,15 +62,18 @@ object RuleSignature {
      * 任何异常（无公钥、签名格式错误、算法不可用）都返回 false —— fail-closed。
      */
     fun verifyOfficial(raw: ByteArray, sigBase64: String): Boolean {
-        val key = officialKey ?: return false
+        val keys = officialKeys
+        if (keys.isEmpty()) return false
         val sig = runCatching { decodeBase64(sigBase64.trim()) }.getOrNull() ?: return false
         if (sig.isEmpty()) return false
-        return runCatching {
-            val s = Signature.getInstance("SHA256withECDSA")
-            s.initVerify(key)
-            s.update(raw)
-            s.verify(sig)
-        }.getOrDefault(false)
+        return keys.any { key ->
+            runCatching {
+                val s = Signature.getInstance("SHA256withECDSA")
+                s.initVerify(key)
+                s.update(raw)
+                s.verify(sig)
+            }.getOrDefault(false)
+        }
     }
 
     /** 便捷重载：字符串按 UTF-8 转字节验签。 */

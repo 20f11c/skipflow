@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "抖音",
   "package": "com.ss.android.ugc.aweme",
-  "version": "2026.12.19.2",
+  "version": "2026.12.22",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "switches": [
@@ -160,11 +160,11 @@
     },
     {
       "id": "dy-live-card",
-      "note": "直播推荐卡",
+      "note": "直播推荐卡（排除作者头像「账号名+直播中」文案）",
       "type": "pageText",
       "anchor": {
         "regex": [
-          "直播中"
+          "(^|\\s)直播中"
         ],
         "excludeState": "editable",
         "require": [

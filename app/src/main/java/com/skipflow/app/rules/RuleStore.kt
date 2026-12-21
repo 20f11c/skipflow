@@ -36,6 +36,19 @@ object RuleStore {
     private fun cache(ctx: Context): RuleCache =
         RuleCache(File(ctx.filesDir, RuleCache.CACHE_DIR))
 
+    /**
+     * 选择本地生效的规则：官方源可能同时存在磁盘缓存与 APK 内置包，取版本较新的那份。
+     *
+     * 新版 APK 内置了修复后的官方规则时，旧缓存不能继续盖住内置版本（否则离线/远端不可用时
+     * 修复永远生效不了）。版本相同时保留缓存（沿用其 fetchedAt 等状态），版本较旧的内置包不覆盖缓存。
+     */
+    internal fun preferNewerLocal(cached: RulePackage?, builtIn: RulePackage?): RulePackage? = when {
+        cached == null -> builtIn
+        builtIn == null -> cached
+        Version.compare(builtIn.version, cached.version) > 0 -> builtIn
+        else -> cached
+    }
+
     // ------------------------------------------------------------- public
 
     /**

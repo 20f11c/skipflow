@@ -1,11 +1,34 @@
 package com.skipflow.app.rules
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 订阅检查/拉取的版本方向判定回归测试（修复：远端低版本被误报更新、同版本漏更新）。 */
 class RuleStoreVersionTest {
+    private fun pkg(version: String) = RulePackage(
+        schemaVersion = 1,
+        name = "test",
+        packageName = "com.test",
+        version = version,
+        minAppVersion = null,
+        rules = emptyList(),
+        signed = false,
+    )
+
+    @Test
+    fun preferNewerLocalSelectsNewerBuiltInOverStaleCache() {
+        val cached = pkg("2026.12.19.2")
+        val builtIn = pkg("2026.12.22")
+        assertEquals("2026.12.22", RuleStore.preferNewerLocal(cached, builtIn)?.version)
+        assertEquals("2026.12.19.2", RuleStore.preferNewerLocal(builtIn, cached)?.version)
+        assertEquals("2026.12.22", RuleStore.preferNewerLocal(builtIn, pkg("2026.12.22"))?.version)
+        assertEquals("2026.12.22", RuleStore.preferNewerLocal(cached, null)?.version)
+        assertEquals("2026.12.22", RuleStore.preferNewerLocal(null, builtIn)?.version)
+        assertEquals(null, RuleStore.preferNewerLocal(null, null))
+    }
+
     @Test
     fun newerRemoteAlwaysReportsUpdate() {
         assertTrue(

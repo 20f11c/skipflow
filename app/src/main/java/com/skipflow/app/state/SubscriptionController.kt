@@ -65,8 +65,13 @@ class SubscriptionController(
         subscriptions = seeded
         packages = withContext(Dispatchers.IO) {
             seeded.associate { sub ->
-                sub.id to (RuleStore.cached(ctx, sub.id)
-                    ?: if (sub.id in RuleStore.OFFICIAL_IDS) RuleStore.builtIn(ctx, sub.id) else null)
+                val cached = RuleStore.cached(ctx, sub.id)
+                val builtIn = if (sub.id in RuleStore.OFFICIAL_IDS) {
+                    RuleStore.builtIn(ctx, sub.id)
+                } else {
+                    null
+                }
+                sub.id to RuleStore.preferNewerLocal(cached, builtIn)
             }
         }
         // 完全没有缓存的（首次安装 / 新加的源）必须拉一次，否则规则是空的。
