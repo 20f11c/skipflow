@@ -22,9 +22,12 @@ class RuleStoreVersionTest {
         val cached = pkg("2026.12.19.2")
         val builtIn = pkg("2026.12.22")
         assertEquals("2026.12.22", RuleStore.preferNewerLocal(cached, builtIn)?.version)
-        assertEquals("2026.12.19.2", RuleStore.preferNewerLocal(builtIn, cached)?.version)
+        assertEquals(
+            "2026.12.22",
+            RuleStore.preferNewerLocal(cached = pkg("2026.12.22"), builtIn = pkg("2026.12.19.2"))?.version,
+        )
         assertEquals("2026.12.22", RuleStore.preferNewerLocal(builtIn, pkg("2026.12.22"))?.version)
-        assertEquals("2026.12.22", RuleStore.preferNewerLocal(cached, null)?.version)
+        assertEquals("2026.12.19.2", RuleStore.preferNewerLocal(cached, null)?.version)
         assertEquals("2026.12.22", RuleStore.preferNewerLocal(null, builtIn)?.version)
         assertEquals(null, RuleStore.preferNewerLocal(null, null))
     }
