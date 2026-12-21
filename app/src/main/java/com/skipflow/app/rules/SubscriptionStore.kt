@@ -162,6 +162,7 @@ object SubscriptionStore {
     private fun toSubscription(obj: JSONObject): RuleSubscription? {
         val id = obj.textOrNull("id") ?: return null
         val url = obj.textOrNull("url") ?: return null
+        val trust = resolveStoredTrust(obj.optString("trust", ""))
         return RuleSubscription(
             id = id,
             url = url,
@@ -172,12 +173,8 @@ object SubscriptionStore {
             version = obj.textOrNull("version"),
             ruleCount = obj.optInt("ruleCount", 0),
             minAppVersion = obj.textOrNull("minAppVersion"),
-            signed = obj.optBoolean("signed", false),
-            trust = obj.optString("trust", "").let { raw ->
-                runCatching { RuleTrust.valueOf(raw) }.getOrNull()
-                    ?: if (obj.optBoolean("signed", false)) RuleTrust.VERIFIED_OFFICIAL
-                    else RuleTrust.UNVERIFIED
-            },
+            signed = trust == RuleTrust.VERIFIED_OFFICIAL,
+            trust = trust,
             lastCheckedAt = obj.optLong("lastCheckedAt", 0L),
             lastError = obj.textOrNull("lastError"),
         )
@@ -188,3 +185,18 @@ object SubscriptionStore {
         return if (v.isNullOrBlank()) null else v
     }
 }
+
+/**
+ * Resolve persisted trust state without ever upgrading the legacy spoofable `signed` flag.
+ * Missing or unrecognized values fail closed to [RuleTrust.UNVERIFIED].
+ */
+internal fun resolveStoredTrust(rawTrust: String?): RuleTrust =
+    rawTrust?.let { raw -> runCatching { RuleTrust.valueOf(raw) }.getOrNull() }
+        ?: RuleTrust.UNVERIFIED
+
+/**
+ * Trust displayed in subscription details must come from a loaded package.
+ * When no package is loaded, never fall back to stored metadata as verified official.
+ */
+internal fun resolveDisplayedTrust(loadedTrust: RuleTrust?): RuleTrust =
+    loadedTrust ?: RuleTrust.UNVERIFIED

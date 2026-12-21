@@ -34,6 +34,7 @@ import com.skipflow.app.updater.Updater
 internal fun UpdateDownloadBanner(
     state: Updater.DownloadResult?,
     onCancel: () -> Unit,
+    onDismiss: () -> Unit = onCancel,
     modifier: Modifier = Modifier,
 ) {
     if (state == null) return
@@ -59,19 +60,24 @@ internal fun UpdateDownloadBanner(
                             stringResource(R.string.update_dl_done)
                         is Updater.DownloadResult.Failed ->
                             stringResource(R.string.update_dl_failed)
+                        is Updater.DownloadResult.Cancelled ->
+                            stringResource(R.string.common_cancel)
                     },
                     style = AppType.heading,
                     color = p.ink,
                     modifier = Modifier.weight(1f),
                 )
-                if (state is Updater.DownloadResult.Progress) {
+                if (state is Updater.DownloadResult.Progress || state is Updater.DownloadResult.Failed) {
+                    val isProgress = state is Updater.DownloadResult.Progress
                     Text(
-                        text = stringResource(R.string.common_cancel),
+                        text = stringResource(
+                            if (isProgress) R.string.common_cancel else R.string.common_close,
+                        ),
                         style = AppType.note,
                         color = p.inkSoft,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { onCancel() }
+                            .clickable { if (isProgress) onCancel() else onDismiss() }
                             .padding(horizontal = AppSpace.s, vertical = AppSpace.xs),
                     )
                 }
@@ -116,6 +122,7 @@ internal fun UpdateDownloadBanner(
                 is Updater.DownloadResult.Failed -> {
                     Text(text = state.reason, style = AppType.note, color = p.danger)
                 }
+                is Updater.DownloadResult.Cancelled -> Unit
             }
         }
     }

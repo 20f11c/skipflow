@@ -14,6 +14,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipFile
 
 /**
@@ -59,6 +60,7 @@ object Updater {
         data class Progress(val downloaded: Long, val total: Long) : DownloadResult()
         data class Done(val uri: Uri) : DownloadResult()
         data class Failed(val reason: String) : DownloadResult()
+        data object Cancelled : DownloadResult()
     }
 
     data class Release(
@@ -219,115 +221,142 @@ object Updater {
 
     // ------------------------------------------------------------ 应用内下载
 
-    /** 取消标志：UI 点取消时置 true，下载循环每读一块检查一次。 */
-    @Volatile
-    private var cancelled = false
+    /** 下载世代号：取消或发起新下载时递增，避免旧任务取消态与新任务互串。 */
+    private val downloadGeneration = DownloadGeneration()
 
     fun cancelDownload() {
-        cancelled = true
+        downloadGeneration.cancel()
     }
 
     /**
-     * 应用内下载更新包，进度通过 [onResult] 实时回传。
+     * 应用内下载更新包，进度通过 [onResult] 在主线程实时回传。
      *
-     * 全程在 IO 线程：HTTP 流直接写进应用私有目录 `files/updates/`，
-     * 完成报销一份临时文件（`.part`），校验通过才改名为正式 apk —— 避免半截包被当成更新。
-     * 下载完成后回传 [DownloadResult.Done]，调用方据此拉起安装界面。
+     * 下载和校验在 IO 线程执行：HTTP 流直接写进应用私有目录 `files/updates/`，
+     * 先写临时文件（`.part`），校验通过才改名为正式 apk —— 避免半截包被当成更新。
+     * 完成后切回主线程回传 [DownloadResult.Done]，调用方据此安全更新 UI 或拉起安装界面。
      */
     suspend fun download(
         ctx: Context,
         release: Release,
         onResult: (DownloadResult) -> Unit,
-    ) = withContext(Dispatchers.IO) {
-        cancelled = false
-        val dir = File(ctx.applicationContext.filesDir, "updates").apply { mkdirs() }
-        val finalFile = File(dir, "skipflow-${release.versionCode}.apk")
-        val partFile = File(dir, "skipflow-${release.versionCode}.apk.part")
-        // 老文件先清掉，避免残留的半截包干扰
-        runCatching { if (partFile.exists()) partFile.delete() }
+    ) {
+        val myGeneration = downloadGeneration.reserve()
+        suspend fun emit(result: DownloadResult) {
+            withContext(Dispatchers.Main.immediate) { onResult(result) }
+        }
+        fun isCancelled(): Boolean = downloadGeneration.isCancelled(myGeneration)
 
-        var conn: HttpURLConnection? = null
-        try {
-            conn = URL(release.apkUrl).openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("User-Agent", "skipflow-updater")
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 20_000
-            conn.instanceFollowRedirects = true
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                onResult(DownloadResult.Failed("服务器返回 $code"))
+        withContext(Dispatchers.IO) {
+            if (isCancelled()) {
+                emit(DownloadResult.Cancelled)
                 return@withContext
             }
-            val total = conn.contentLengthLong // -1 表示服务器没给长度
-            var downloaded = 0L
-            // 进度回调节流：16KB 一块会产生上千次回调，触发同样多次的 UI 重组。
-            // 只在百分比前进至少 1%（或无总长时每 512KB）才回传一次。
-            var lastReportPct = -1
-            var lastReportBytes = 0L
-            FileOutputStream(partFile).use { out ->
-                conn.inputStream.use { input ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        if (cancelled) {
-                            onResult(DownloadResult.Failed("已取消"))
-                            runCatching { partFile.delete() }
-                            return@withContext
-                        }
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        downloaded += n
-                        val pct = if (total > 0) (downloaded * 100 / total).toInt() else -1
-                        val shouldReport = if (pct >= 0) {
-                            pct != lastReportPct
-                        } else {
-                            downloaded - lastReportBytes >= 512 * 1024
-                        }
-                        if (shouldReport) {
-                            lastReportPct = pct
-                            lastReportBytes = downloaded
-                            onResult(DownloadResult.Progress(downloaded, total))
-                        }
-                    }
-                    out.flush()
+
+            val dir = File(ctx.applicationContext.filesDir, "updates").apply { mkdirs() }
+            val finalFile = File(dir, "skipflow-${release.versionCode}.apk")
+            val partFile = partFileFor(dir, release.versionCode, myGeneration)
+            // 每个下载世代独立 .part，避免旧任务取消清理误删新任务正在写入的临时包。
+            runCatching { if (partFile.exists()) partFile.delete() }
+
+            var conn: HttpURLConnection? = null
+            try {
+                conn = URL(release.apkUrl).openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("User-Agent", "skipflow-updater")
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 20_000
+                conn.instanceFollowRedirects = true
+                val code = conn.responseCode
+                if (isCancelled()) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Cancelled)
+                    return@withContext
                 }
-            }
-            // 收尾补一次 100%，避免最后一个百分点因节流没报到
-            onResult(DownloadResult.Progress(downloaded, total))
+                if (code !in 200..299) {
+                    emit(DownloadResult.Failed("服务器返回 $code"))
+                    return@withContext
+                }
+                val total = conn.contentLengthLong // -1 表示服务器没给长度
+                var downloaded = 0L
+                // 进度回调节流：16KB 一块会产生上千次回调，触发同样多次的 UI 重组。
+                // 只在百分比前进至少 1%（或无总长时每 512KB）才回传一次。
+                var lastReportPct = -1
+                var lastReportBytes = 0L
+                FileOutputStream(partFile).use { out ->
+                    conn.inputStream.use { input ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            if (isCancelled()) {
+                                runCatching { partFile.delete() }
+                                emit(DownloadResult.Cancelled)
+                                return@withContext
+                            }
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            downloaded += n
+                            val pct = if (total > 0) (downloaded * 100 / total).toInt() else -1
+                            val shouldReport = if (pct >= 0) {
+                                pct != lastReportPct
+                            } else {
+                                downloaded - lastReportBytes >= 512 * 1024
+                            }
+                            if (shouldReport) {
+                                lastReportPct = pct
+                                lastReportBytes = downloaded
+                                emit(DownloadResult.Progress(downloaded, total))
+                            }
+                        }
+                        out.flush()
+                    }
+                }
+                if (isCancelled()) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Cancelled)
+                    return@withContext
+                }
+                // 收尾补一次 100%，避免最后一个百分点因节流没报到
+                emit(DownloadResult.Progress(downloaded, total))
 
-            // 校验：不只是 ZIP 结构，还要证明"是这个产品、这个版本、这个签名"（Kimi优化方案 §3.2）。
-            if (!partFile.exists() || partFile.length() < 100_000L) {
-                onResult(DownloadResult.Failed("文件不完整"))
-                runCatching { partFile.delete() }
-                return@withContext
-            }
-            val valid = runCatching {
-                ZipFile(partFile).use { zip -> zip.getEntry("AndroidManifest.xml") != null }
-            }.getOrDefault(false)
-            if (!valid) {
-                onResult(DownloadResult.Failed("安装包校验失败"))
-                runCatching { partFile.delete() }
-                return@withContext
-            }
-            val identityError = verifyArchiveIdentity(ctx, partFile, release.versionCode)
-            if (identityError != null) {
-                onResult(DownloadResult.Failed(identityError))
-                runCatching { partFile.delete() }
-                return@withContext
-            }
+                // 校验：不只是 ZIP 结构，还要证明"是这个产品、这个版本、这个签名"（Kimi优化方案 §3.2）。
+                if (!partFile.exists() || partFile.length() < 100_000L) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Failed("文件不完整"))
+                    return@withContext
+                }
+                val valid = runCatching {
+                    ZipFile(partFile).use { zip -> zip.getEntry("AndroidManifest.xml") != null }
+                }.getOrDefault(false)
+                if (!valid) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Failed("安装包校验失败"))
+                    return@withContext
+                }
+                val identityError = verifyArchiveIdentity(ctx, partFile, release.versionCode)
+                if (identityError != null) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Failed(identityError))
+                    return@withContext
+                }
+                if (isCancelled()) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Cancelled)
+                    return@withContext
+                }
 
-            if (!commitDownloadedApk(partFile, finalFile)) {
+                if (!commitDownloadedApk(partFile, finalFile)) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Failed("保存失败"))
+                    return@withContext
+                }
+                emit(DownloadResult.Done(apkUri(ctx, finalFile)))
+            } catch (e: Exception) {
                 runCatching { partFile.delete() }
-                onResult(DownloadResult.Failed("保存失败"))
-                return@withContext
+                if (isCancelled()) emit(DownloadResult.Cancelled)
+                else emit(DownloadResult.Failed(e.message ?: "下载失败"))
+            } finally {
+                runCatching { conn?.disconnect() }
             }
-            onResult(DownloadResult.Done(apkUri(ctx, finalFile)))
-        } catch (e: Exception) {
-            onResult(DownloadResult.Failed(e.message ?: "下载失败"))
-            runCatching { partFile.delete() }
-        } finally {
-            runCatching { conn?.disconnect() }
         }
     }
 
@@ -442,4 +471,35 @@ internal fun commitDownloadedApk(partFile: File, finalFile: File): Boolean {
     val committed = finalFile.isFile && finalFile.length() == expectedLength && !partFile.exists()
     if (!committed) runCatching { finalFile.delete() }
     return committed
+}
+
+/** Per-download generation token shared by [Updater] and unit tests. */
+internal class DownloadGeneration {
+    private val current = AtomicLong(0L)
+
+    fun reserve(): Long = current.incrementAndGet()
+
+    fun cancel(): Long = current.incrementAndGet()
+
+    fun isCancelled(token: Long): Boolean = current.get() != token
+}
+
+/** Unique temp file per (versionCode, generation) so cancelled tasks never delete a newer download's part file. */
+internal fun partFileFor(dir: File, versionCode: Int, token: Long): File =
+    File(dir, "skipflow-$versionCode-$token.apk.part")
+
+/** Decide whether a download callback for [eventSession] may update the UI banner. */
+internal fun resolveDownloadBannerState(
+    current: Updater.DownloadResult?,
+    event: Updater.DownloadResult,
+    eventSession: Int,
+    activeSession: Int,
+): Updater.DownloadResult? {
+    if (eventSession != activeSession) return current
+    return when (event) {
+        is Updater.DownloadResult.Cancelled,
+        is Updater.DownloadResult.Done -> null
+        is Updater.DownloadResult.Progress,
+        is Updater.DownloadResult.Failed -> event
+    }
 }

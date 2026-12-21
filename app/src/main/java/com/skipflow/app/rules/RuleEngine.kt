@@ -137,19 +137,20 @@ object RuleEngine {
     private var pendingConfirmPackage: String? = null
 
     /**
-     * 规则首次命中的时刻（uptimeMillis）。
+     * 当前候选动作的首次命中计时。
      *
-     * 用来算「识别到广告 → 动作发出」的真实耗时。起点放在**首次判据命中**，
-     * 不是动作执行前 —— 后者只能测出手势耗时（几毫秒），没有意义。
+     * 绑定到产生命中的规则（stateKey）：确认等待期间同一规则重扫保留原起点，
+     * 换成另一条规则/广告则重新起算；被冷却/限流拦截、规则失效或离开目标页时清空，
+     * 避免上一次候选的起点污染下一次成功动作的响应耗时。
      */
-    @Volatile
-    private var firstHitAt = 0L
+    private val firstHit = FirstHitTracker { SystemClock.uptimeMillis() }
 
     /** 取出并清空首次命中时刻；没有则返回 0。 */
-    fun consumeFirstHitAt(): Long {
-        val v = firstHitAt
-        firstHitAt = 0L
-        return v
+    fun consumeFirstHitAt(): Long = firstHit.consume()
+
+    /** 丢弃尚未执行的候选计时（候选被拦截、离开目标页或检测器提前放弃动作时调用）。 */
+    fun clearFirstHitAt() {
+        firstHit.clear()
     }
 
     /** 因 App 版本过低被跳过的规则 id，供诊断页展示。 */
@@ -207,6 +208,7 @@ object RuleEngine {
         lastPendingRemainMs = 0L
         lastMatchSuppressedRuleId = null
         lastMatchSuppressedReason = null
+        firstHit.clear()
     }
 
     /**
@@ -239,10 +241,16 @@ object RuleEngine {
         lastMatchSuppressedRuleId = null
         lastMatchSuppressedReason = null
         try {
-            if (frameW <= 0 || frameH <= 0) return null
+            if (frameW <= 0 || frameH <= 0) {
+                firstHit.clear()
+                return null
+            }
             compiledRules(ctx)
             val rules = compiledByPackage[fgPkg] ?: compiledWildcard
-            if (rules.isEmpty()) return null
+            if (rules.isEmpty()) {
+                firstHit.clear()
+                return null
+            }
 
             val landscape = frameW > frameH
             var hasControlsLoaded = false
@@ -326,7 +334,7 @@ object RuleEngine {
                 ) ?: continue
                 matchedInScan += stateKey
                 // 记下第一次判据命中的时刻，供检测器算响应耗时
-                if (firstHitAt == 0L) firstHitAt = SystemClock.uptimeMillis()
+                firstHit.markHit(stateKey)
 
                 // 规则自身的动作冷却：刚对同一规则动过手，在 cooldownMs 内
                 // 不重新进入 confirm 等待，也不让更低优先级规则趁冷却期命中。
@@ -337,6 +345,7 @@ object RuleEngine {
                     pendingConfirmPackage = null
                     lastMatchSuppressedRuleId = spec.id
                     lastMatchSuppressedReason = "cooldown"
+                    firstHit.clear()
                     return null
                 }
 
@@ -366,6 +375,7 @@ object RuleEngine {
                     }
                     lastMatchSuppressedRuleId = spec.id
                     lastMatchSuppressedReason = "throttle"
+                    firstHit.clear()
                     return null
                 }
 
@@ -379,7 +389,13 @@ object RuleEngine {
                     immediate = spec.immediate,
                 )
             }
+            // 本轮没有任何候选命中（或候选已被护栏跳过）：不保留旧起点。
+            firstHit.clear()
             return null
+        } catch (t: Throwable) {
+            // 异常同样不能把旧起点留给下一次成功动作。
+            firstHit.clear()
+            throw t
         } finally {
             // 只有本轮确实求值过且未命中的规则才清除确认计时。
             // 提前命中返回后，后面的规则本轮没有求值，不能当作“条件消失”：
@@ -568,4 +584,36 @@ object RuleEngine {
      */
     private fun versionAtLeast(required: String?): Boolean =
         Version.atLeast(BuildConfig.VERSION_NAME, required)
+}
+
+/**
+ * 响应耗时起点跟踪器（纯状态，时钟可注入，便于单测）。
+ *
+ * 语义：
+ * - `markHit(key)`：同一条规则（key 相同）在确认等待期间重复命中，保留最早起点；
+ *   换成另一条规则/另一个候选则从当前时刻重新起算。
+ * - `clear()`：候选被拦截/放弃/离开目标页时丢弃起点。
+ * - `consume()`：动作真正执行后取出起点并清空，返回 0 表示没有有效起点。
+ */
+internal class FirstHitTracker(private val clock: () -> Long) {
+    private var key: String? = null
+    private var hitAt: Long = 0L
+
+    fun markHit(candidateKey: String) {
+        if (key != candidateKey) {
+            key = candidateKey
+            hitAt = clock()
+        }
+    }
+
+    fun clear() {
+        key = null
+        hitAt = 0L
+    }
+
+    fun consume(): Long {
+        val value = hitAt
+        clear()
+        return value
+    }
 }

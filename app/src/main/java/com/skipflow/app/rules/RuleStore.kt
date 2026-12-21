@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 /**
  * 规则包门面：串起解析（[RuleParser]）、磁盘缓存（[RuleCache]）与网络拉取（[RuleFetcher]）。
@@ -79,31 +80,54 @@ object RuleStore {
      * 这个方法只回报远端有什么，由调用方决定要不要更新。
      */
     suspend fun checkOnly(ctx: Context, sub: RuleSubscription): Result<RemoteVersion> = runCatching {
-        val store = cache(ctx)
-        val cachedVersion = runCatching { store.cached(sub.id)?.version }.getOrNull()
+        // 缓存/校验和/回退文件读取全部放到 IO 线程：调用方（SubscriptionController）
+        // 在 Main scope 直接调 checkOnly，不能把读盘带到主线程。
+        val (cached, cachedChecksum) = withContext(Dispatchers.IO) {
+            val store = cache(ctx)
+            val local = runCatching { store.cached(sub.id) }.getOrNull()
+            local to cachedChecksumOrCompute(ctx, store, sub.id)
+        }
+        val cachedVersion = cached?.version
         val results = fetchCandidates(sub.url, sub.id in OFFICIAL_IDS)
         if (results.isEmpty()) throw IOException("没有可用源（官方源签名验证失败或全部超时）")
 
         val best = results.reduce { a, b ->
             if (Version.compare(b.version, a.version) > 0) b else a
         }
-        // 先比版本号；版本号相同时再比内容哈希 —— 同一天多次更新如果忘了加序号，
-        // 版本号会一样，只比版本会漏掉更新。哈希兜住这种情况。
-        val newer = cachedVersion == null || Version.compare(best.version, cachedVersion) > 0
-        val changed = !newer &&
-            store.cachedChecksum(sub.id)?.let { it != RuleCache.checksumOf(best.text) } == true
+        // 先比版本号；同类版本才比内容哈希；远端更旧绝不报更新。
+        val remoteChecksum = withContext(Dispatchers.IO) { RuleCache.checksumOf(best.text) }
+        val hasUpdate = shouldReportRemoteUpdate(
+            remoteVersion = best.version,
+            remoteChecksum = remoteChecksum,
+            cachedVersion = cachedVersion,
+            cachedChecksum = cachedChecksum,
+        )
         RemoteVersion(
             version = best.version,
-            hasUpdate = newer || changed,
+            hasUpdate = hasUpdate,
         )
     }
 
     /** [checkOnly] 的结果：远端版本号 + 相对本地是否有更新。 */
     data class RemoteVersion(val version: String, val hasUpdate: Boolean)
 
-    suspend fun fetch(ctx: Context, sub: RuleSubscription): Result<RulePackage> = runCatching {
+    /**
+     * 拉取并落盘规则包。
+     *
+     * 普通拉取绝不把运行态/缓存降级到更旧的远端版本（远端更旧时保留并返回本地缓存）。
+     * [forceReplace] 仅用于用户主动更换订阅地址：此时版本号失去可比性，验签/解析
+     * 与写入全部成功才覆盖缓存；失败时旧缓存保持原样，绝不会先删后拉。
+     */
+    suspend fun fetch(
+        ctx: Context,
+        sub: RuleSubscription,
+        forceReplace: Boolean = false,
+    ): Result<RulePackage> = runCatching {
         val store = cache(ctx)
-        val cachedVersion = runCatching { store.cached(sub.id)?.version }.getOrNull()
+        val cached = withContext(Dispatchers.IO) {
+            runCatching { store.cached(sub.id) }.getOrNull()
+        }
+        val cachedVersion = cached?.version
 
         // 三条源并发拉取：jsDelivr / raw.githubusercontent / GitHub API。
         // 官方源额外下载 .sig 验签，验签失败的源直接丢弃（Kimi优化方案 §3.1）。
@@ -121,17 +145,41 @@ object RuleStore {
         if (!Version.atLeast(BuildConfig.VERSION_NAME, parsed.minAppVersion)) {
             throw IOException("规则包需要 App 版本 ≥ ${parsed.minAppVersion}")
         }
+        // 远端比本地缓存旧：保留本地，不降级运行态，也不覆盖缓存。
+        if (shouldKeepCachedPackage(parsed.version, cachedVersion, forceReplace)) {
+            val local = cached ?: throw IOException(
+                "远端版本较旧（${parsed.version} < ${cachedVersion.orEmpty()}），已保留本地缓存",
+            )
+            return@runCatching local
+        }
         val now = System.currentTimeMillis()
-        // 落盘：只有不比缓存旧才覆盖，避免用旧内容把好缓存冲掉。
+        // 落盘：能走到这里时——forceReplace、首次缓存、同版本或更新版本——都可以写。
         // 写失败必须让调用方知道：更新没有真正持久化，不能报「更新成功」（Kimi优化方案 §3.5）。
-        if (cachedVersion == null || Version.compare(parsed.version, cachedVersion) >= 0) {
-            try {
+        try {
+            withContext(Dispatchers.IO) {
                 store.write(sub.id, text, now, trust = best.trust)
-            } catch (e: java.io.IOException) {
-                throw IOException("规则已下载但缓存写入失败：${e.message ?: "未知错误"}")
             }
+        } catch (e: java.io.IOException) {
+            throw IOException("规则已下载但缓存写入失败：${e.message ?: "未知错误"}")
         }
         parsed.copy(fetchedAt = now)
+    }
+
+    /**
+     * 本地内容哈希：优先读 `.sha`；缺失时直接按磁盘上的缓存 JSON 现算。
+     * 这样旧版本遗留的缓存（没有 .sha）在同版本远端变更内容时仍能判定出差异；
+     * 连缓存正文都读不到才返回 null（由上层按「无法证明相同 → 提示更新」保守处理）。
+     */
+    private fun cachedChecksumOrCompute(
+        ctx: Context,
+        store: RuleCache,
+        subId: String,
+    ): String? {
+        store.cachedChecksum(subId)?.let { return it }
+        return runCatching {
+            val file = File(File(ctx.filesDir, RuleCache.CACHE_DIR), RuleCache.safeName(subId) + ".json")
+            if (file.isFile) RuleCache.checksumOf(file.readText()).takeIf { it.isNotEmpty() } else null
+        }.getOrNull()
     }
 
     /** 某个源成功返回的一份内容及其信任状态。 */
@@ -182,4 +230,38 @@ object RuleStore {
         }
 
     fun clearCache(ctx: Context, subId: String) = cache(ctx).clear(subId)
+}
+
+/**
+ * 远端相对本地缓存是否应提示更新：
+ * - 远端更新 → true；
+ * - 远端更旧 → false（绝不引导用户降级）；
+ * - 同版本 → 比较内容哈希；本地哈希缺失视为「无法证明相同」，保守提示更新。
+ */
+internal fun shouldReportRemoteUpdate(
+    remoteVersion: String,
+    remoteChecksum: String,
+    cachedVersion: String?,
+    cachedChecksum: String?,
+): Boolean {
+    if (cachedVersion == null) return true
+    val cmp = Version.compare(remoteVersion, cachedVersion)
+    return when {
+        cmp > 0 -> true
+        cmp < 0 -> false
+        else -> cachedChecksum == null || cachedChecksum != remoteChecksum
+    }
+}
+
+/**
+ * 拉取到的远端版本是否应被本地缓存挡下（返回 true = 保留旧缓存、忽略本次远端内容）。
+ * 只有「非换源」且远端严格旧于本地缓存时才挡下；换源（forceReplace）版本号不可比。
+ */
+internal fun shouldKeepCachedPackage(
+    remoteVersion: String,
+    cachedVersion: String?,
+    forceReplace: Boolean,
+): Boolean {
+    if (forceReplace || cachedVersion == null) return false
+    return Version.compare(remoteVersion, cachedVersion) < 0
 }

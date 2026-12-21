@@ -439,8 +439,8 @@ fun SubscriptionDetailScreen(
                         onClick = null,
                     )
                     // 信任状态三态：已验证官方 / 未签名第三方 / 验证失败。
-                    // 任何第三方源都不能靠一个 signature 字段显示绿色「官方签名」（Kimi优化方案 §3.1）。
-                    val trust = pkg?.trust ?: sub.trust
+                    // 任何第三方源都不能靠一个 signature 字段或缺失的规则包显示绿色「官方签名」（Kimi优化方案 §3.1）。
+                    val trust = com.skipflow.app.rules.resolveDisplayedTrust(pkg?.trust)
                     RowDivider()
                     DetailRow(
                         title = stringResource(R.string.detail_source_signature),

@@ -60,14 +60,15 @@ internal class LandscapeAdProbe(
                         var button = false
                         var text = "截图解析失败"
                         try {
-                            val hw = result.hardwareBuffer
-                            val bmp = Bitmap.wrapHardwareBuffer(hw, result.colorSpace)
-                            if (bmp != null) {
-                                val r = LandscapeAdClassifier.classify(bmp)
-                                button = r.first
-                                text = r.second
-                            }
-                            try { hw.close() } catch (_: Throwable) {}
+                            val r = useScreenshotResources(
+                                acquireBuffer = { result.hardwareBuffer },
+                                wrap = { hw -> Bitmap.wrapHardwareBuffer(hw, result.colorSpace) },
+                                classify = { bmp -> LandscapeAdClassifier.classify(bmp) },
+                                recycleBitmap = { bmp -> bmp.recycle() },
+                                closeBuffer = { hw -> hw.close() },
+                            )
+                            button = r.first
+                            text = r.second
                         } catch (t: Throwable) {
                             Log.w(tag, "橙色探测解析失败: $t")
                         } finally {
@@ -107,5 +108,25 @@ internal class LandscapeAdProbe(
         const val PROBE_INTERVAL_MS = 1_200L
         /** 探测超时预算：远大于正常截图耗时，但能在系统"永不回调"时及时自恢复。 */
         private const val PROBE_TIMEOUT_MS = 8_000L
+    }
+}
+
+/** Always recycle wrapped bitmap (if created) and close HardwareBuffer even when wrap/classify throws. */
+internal fun <H, B> useScreenshotResources(
+    acquireBuffer: () -> H,
+    wrap: (H) -> B?,
+    classify: (B) -> Pair<Boolean, String>,
+    recycleBitmap: (B) -> Unit,
+    closeBuffer: (H) -> Unit,
+): Pair<Boolean, String> {
+    val hw = acquireBuffer()
+    var bmp: B? = null
+    return try {
+        bmp = wrap(hw)
+        if (bmp != null) classify(bmp) else false to "截图解析失败"
+    } finally {
+        val bitmapToRecycle = bmp
+        if (bitmapToRecycle != null) runCatching { recycleBitmap(bitmapToRecycle) }
+        runCatching { closeBuffer(hw) }
     }
 }

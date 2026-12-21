@@ -88,9 +88,19 @@ class SubscriptionController(
         }
     }
 
-    /** 拉一个订阅并落库：成功清空 lastError，失败只写 lastError，不动已有版本信息。 */
-    private suspend fun refresh(sub: RuleSubscription): RuleSubscription {
-        val result = withContext(Dispatchers.IO) { RuleStore.fetch(ctx, sub) }
+    /**
+     * 拉一个订阅并落库：成功清空 lastError，失败只写 lastError，不动已有版本信息。
+     *
+     * [forceReplace] 只用于用户修改订阅地址：新源版本号与旧源没有可比性，成功时强制覆盖缓存；
+     * 失败时不删旧缓存，旧规则仍然可用。
+     */
+    private suspend fun refresh(
+        sub: RuleSubscription,
+        forceReplace: Boolean = false,
+    ): RuleSubscription {
+        val result = withContext(Dispatchers.IO) {
+            RuleStore.fetch(ctx, sub, forceReplace = forceReplace)
+        }
         val now = System.currentTimeMillis()
         return result.fold(
             onSuccess = { pkg ->
@@ -379,20 +389,22 @@ class SubscriptionController(
                     onDone()
                     return
                 }
-                // 改地址：清掉旧缓存，按新地址重新拉；没拉到的先沿用旧规则，不打断使用。
+                // 改地址：不先清旧缓存，也不先把新 URL 落库 —— 只有新地址拉取并校验成功
+                // 才持久化新 URL 并强制覆盖缓存；失败时保留原 URL + 旧缓存（只记 lastError），
+                // 否则后续普通 retry 会用新 URL 去比旧缓存版本，可能被版本守卫永久挡住。
                 val renamed = old.name == hostNameOf(old.url)
                 val updated = old.copy(
                     url = trimmed,
                     name = if (renamed) hostNameOf(trimmed) else old.name,
                     lastError = null,
                 )
-                RuleStore.clearCache(ctx, editingId)
                 scope.launch {
+                    val fetched = refresh(updated, forceReplace = true)
+                    val persisted = resolveSubscriptionAfterEdit(old, fetched)
                     val list = withContext(Dispatchers.IO) {
-                        SubscriptionStore.upsert(ctx, updated)
+                        SubscriptionStore.upsert(ctx, persisted)
                     }
-                    val fetched = refresh(updated)
-                    persist(list.map { if (it.id == editingId) fetched else it })
+                    persist(list)
                     onDone()
                 }
             }
@@ -414,3 +426,23 @@ class SubscriptionController(
         }
     }
 }
+
+/**
+ * 修改订阅地址后的落库结果：
+ * - 新地址拉取成功（lastError == null）→ 保存新 URL/名称/新规则元数据；
+ * - 拉取失败 → 保留原订阅（原 URL、名称、版本等），只记录本次检查时间与错误。
+ *   新 URL 不能落库，否则下次普通 retry 会在“新源版本低于旧缓存”时被版本守卫
+ *   一直挡回旧缓存，且用户无法重试新源。
+ */
+internal fun resolveSubscriptionAfterEdit(
+    old: RuleSubscription,
+    fetched: RuleSubscription,
+): RuleSubscription =
+    if (fetched.lastError == null) {
+        fetched
+    } else {
+        old.copy(
+            lastCheckedAt = fetched.lastCheckedAt,
+            lastError = fetched.lastError,
+        )
+    }

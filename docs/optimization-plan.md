@@ -13,6 +13,11 @@
 | A2 目标包授权与 `skipGuardrails` | 部分落地 | 本地包名授权已落地（`app/.../rules/TargetGrantStore.kt`、`RuleEngine.kt:487`、`SubscriptionController.kt`、`AppRoot.kt:541`）；`skipGuardrails` 在 `RuleGuardrails.kt:43-44` 仍由规则字段直接控制 |
 | A3 更新包身份校验 | 已落地 | 主 App 与 capture `Updater.kt` 均已校验 `packageName` 与 `GET_SIGNING_CERTIFICATES` SHA-256 指纹 |
 | 更新包文件提交失败判定 | 已落地 | 两个 `Updater.kt` 共用本模块 `commitDownloadedApk`，检查删除/改名/最终文件长度；app 与 capture 均有失败路径测试 |
+| 更新下载 UI 回调与取消状态 | 已落地 | 主 App 下载事件切回 Main；generation token 和独立 `.part` 文件隔离取消/重启竞态；Failed 浮层可关闭并有回归测试 |
+| 订阅版本回退与换源失败 | 已落地 | `RuleStore` 只在远端更新或同版本内容变化时报告更新；低版本不覆盖缓存；换源成功后才落新 URL，失败保留旧订阅与缓存 |
+| 平均响应计时候选隔离 | 已落地 | `FirstHitTracker` 按候选 key 记起点，拦截/放弃时清除，确认等待保留同候选起点 |
+| 横屏截图资源释放 | 已落地 | `LandscapeAdProbe` 在成功与异常路径都回收包装 Bitmap 并关闭 `HardwareBuffer`，有回归测试 |
+| 旧订阅签名字段迁移 | 已落地 | 缺失/无效 `trust` 回退 `UNVERIFIED`；legacy `signed` 不再升级信任，详情无缓存包时也 fail closed |
 | D1 CI 执行 core/app/capture 单测 | 已落地 | `android.yml` 执行 `:core:rules:test :app:testDebugUnitTest :capture:testDebugUnitTest` |
 | D2 签名校验不吞退出码 | 已落地 | `android.yml:128,180` 与 `capture-compile.yml:62` 均已直接执行 `apksigner verify --print-certs` |
 | B1 规则编译移出主线程 | 待办 | `RuleEngine.kt` 已有 `@Volatile` 快路径，但失效/过期后仍同步编译 |

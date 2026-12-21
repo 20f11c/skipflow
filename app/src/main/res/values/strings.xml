@@ -46,6 +46,7 @@
 
     <!-- 通用 -->
     <string name="common_cancel">取消</string>
+    <string name="common_close">关闭</string>
     <string name="common_back">返回</string>
     <string name="common_retry">重试</string>
     <string name="common_check">检查</string>

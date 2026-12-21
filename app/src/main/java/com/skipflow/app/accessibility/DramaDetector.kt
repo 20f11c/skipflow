@@ -385,6 +385,7 @@ class DramaDetector(private val service: AccessibilityService) {
         userScrollPausedUntil = now + USER_SCROLL_PAUSE_MS
         resetAdSwipeChain()
         sparseAdSinceAt = 0L
+        RuleEngine.clearFirstHitAt()
         Log.d(TAG, "用户往回滑(Δ=$deltaY)，暂停自动操作 ${USER_SCROLL_PAUSE_MS}ms")
 
         // 暂停到期后主动扫一次，不干等看门狗（否则最长再等 3 秒）
@@ -430,6 +431,7 @@ class DramaDetector(private val service: AccessibilityService) {
             )
             lastScanSkip = scan.skip
             val fgPkg = scan.packageName ?: run {
+                RuleEngine.clearFirstHitAt()
                 report("无障碍服务尚未就绪", onResult, log = true)
                 return
             }
@@ -437,15 +439,18 @@ class DramaDetector(private val service: AccessibilityService) {
 
             when (scan.skip) {
                 AccessibilityTreeReader.ScanSkip.NON_TARGET -> {
+                    RuleEngine.clearFirstHitAt()
                     report("当前界面无需检测", onResult)
                     return
                 }
                 AccessibilityTreeReader.ScanSkip.UNSUPPORTED -> {
                     // 适配哪些应用由已加载的规则包决定，不再硬编码红果。
+                    RuleEngine.clearFirstHitAt()
                     report("当前 App ($fgPkg) 不在检测范围内", onResult)
                     return
                 }
                 AccessibilityTreeReader.ScanSkip.NO_WINDOW -> {
+                    RuleEngine.clearFirstHitAt()
                     report("无障碍服务尚未就绪", onResult, log = true)
                     return
                 }
@@ -454,6 +459,7 @@ class DramaDetector(private val service: AccessibilityService) {
             A11yState.lastNodeCount = nodes.size
             if (nodes.isEmpty()) {
                 // 这里已经在目标应用内，拿不到节点是真问题，值得记
+                RuleEngine.clearFirstHitAt()
                 report("未获取到窗口节点", onResult, log = true)
                 return
             }
@@ -539,6 +545,9 @@ class DramaDetector(private val service: AccessibilityService) {
                 if (orangeHitCount >= ORANGE_HITS_REQUIRED) {
                     orangeHitCount = 0
                     orangeProbe.clearFreshness()
+                    // 橙色按钮是截图探测得到的合成动作，不属于任何规则命中；
+                    // 清掉 RuleEngine 可能残留的 confirm 起点，避免把旧规则耗时算到它头上。
+                    RuleEngine.clearFirstHitAt()
                     action = DramaAction(DramaActionType.SWIPE_UP, null, DramaRules.REASON_ORANGE_AD, immediate = true)
                 } else if (orangeProbe.isButton) {
                     orangeProbe.request()
@@ -574,6 +583,9 @@ class DramaDetector(private val service: AccessibilityService) {
                 val held = nowSparse - sparseAdSinceAt
                 if (held < SPARSE_AD_CONFIRM_MS) {
                     scheduleRetry((SPARSE_AD_CONFIRM_MS - held).coerceAtLeast(50L), "稀疏树确认")
+                    // 保留同候选的首次命中起点：800ms 稀疏确认属于「识别到动作」
+                    // 的耗时，和 confirmMs 一样应计入。若此间换候选/丢候选/离开目标页，
+                    // RuleEngine.markHit(新 key)/clear 或检测器其它清理路径会清掉它。
                     return
                 }
             }
@@ -587,6 +599,7 @@ class DramaDetector(private val service: AccessibilityService) {
                     val remain = countdownDeadlineAt - SystemClock.uptimeMillis()
                     Log.i(TAG, "检测到倒计时，滑动推迟 ${remain}ms")
                     scheduleRetry(remain.coerceAtLeast(50L), "倒计时结束")
+                    RuleEngine.clearFirstHitAt()
                     return
                 }
                 
@@ -602,6 +615,7 @@ class DramaDetector(private val service: AccessibilityService) {
                         val remain = (nextAllowedAt - now).coerceAtLeast(50L)
                         scheduleRetry(remain, "冷却结束补扫")
                     }
+                    RuleEngine.clearFirstHitAt()
                     return
                 }
                 
@@ -621,7 +635,7 @@ class DramaDetector(private val service: AccessibilityService) {
                 A11yState.lastAction = action.reason
                 A11yState.lastActionAt = now
 
-                val ok = perform(action)
+                val ok = runCatching { perform(action) }.getOrDefault(false)
                 if (action.reason == DramaRules.REASON_SPARSE_AD) sparseAdSinceAt = 0L
                 if (ok) {
                     runCatching { StatsStore.bump(service, fgPkg, statLabelOf(fgPkg)) }

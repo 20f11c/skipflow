@@ -148,6 +148,7 @@ fun RootApp(
     var availableUpdate by remember { mutableStateOf<Updater.Release?>(null) }
     // 应用内下载状态：null = 没在下载；非 null = 正在下载/完成/失败
     var downloadState by remember { mutableStateOf<Updater.DownloadResult?>(null) }
+    var downloadSession by remember { mutableIntStateOf(0) }
     var showReward by remember { mutableStateOf(false) }
     var devLogEnabled by remember { mutableStateOf(DevLog.isEnabled(ctx)) }
     var logCount by remember { mutableLongStateOf(0L) }
@@ -552,7 +553,12 @@ fun RootApp(
         UpdateDownloadBanner(
             state = downloadState,
             onCancel = {
+                downloadSession += 1
                 Updater.cancelDownload()
+                downloadState = null
+            },
+            onDismiss = {
+                downloadSession += 1
                 downloadState = null
             },
             modifier = Modifier
@@ -608,20 +614,28 @@ fun RootApp(
                 val rel = availableUpdate
                 availableUpdate = null
                 if (rel != null) {
+                    val session = downloadSession + 1
+                    downloadSession = session
                     downloadState = Updater.DownloadResult.Progress(0L, -1L)
                     scope.launch {
                         Updater.download(ctx, rel) { result ->
-                            downloadState = result
+                            if (session != downloadSession) return@download
+                            downloadState = com.skipflow.app.updater.resolveDownloadBannerState(
+                                current = downloadState,
+                                event = result,
+                                eventSession = session,
+                                activeSession = downloadSession,
+                            )
                             when (result) {
                                 is Updater.DownloadResult.Done -> {
                                     // 下载完成，自动拉起安装界面；清掉进度状态
                                     Updater.install(ctx, result.uri)
-                                    downloadState = null
                                 }
                                 is Updater.DownloadResult.Failed -> {
                                     toast(ctx, result.reason)
                                 }
-                                else -> Unit
+                                is Updater.DownloadResult.Cancelled,
+                                is Updater.DownloadResult.Progress -> Unit
                             }
                         }
                     }
