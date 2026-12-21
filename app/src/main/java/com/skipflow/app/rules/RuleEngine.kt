@@ -224,6 +224,11 @@ object RuleEngine {
         frameW: Int,
         frameH: Int,
         fgPkg: String,
+        /**
+         * 信息流「当前帖刚切换」信号：为真时跳过 confirmMs 等待，但仍保留冷却、
+         * 护栏、限流。默认 false，保证非信息流调用与其它测试行为不变。
+         */
+        bypassConfirm: Boolean = false,
     ): DramaAction? {
         // 确认/冷却/限流状态是非线程安全的裸 HashMap；debug 下断言主线程契约，
         // 防止未来误从其它线程调用导致状态竞争（Kimi优化方案 §8.12）。
@@ -352,7 +357,7 @@ object RuleEngine {
                 // 护栏 5：持久确认。同一规则条件连续存在够 confirmMs 才算数，
                 // 用来吃掉「广告→正剧」那种只闪 400ms 的过渡帧。
                 // 稀疏树除外：检测器那边已经有一份 800ms 确认，重复计时会变 1.6s。
-                if (spec.confirmMs > 0 && spec.id != "sparse-fallback") {
+                if (spec.confirmMs > 0 && spec.id != "sparse-fallback" && !bypassConfirm) {
                     val remain = confirmTracker.check(stateKey, spec.confirmMs)
                     if (remain > 0L) {
                         // 记下还要等多久，让检测器安排一次精准重扫。

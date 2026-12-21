@@ -5,6 +5,7 @@ package com.skipflow.app.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -74,6 +75,10 @@ class DramaDetector(private val service: AccessibilityService) {
 
         /** 稀疏树广告确认时长 */
         private const val SPARSE_AD_CONFIRM_MS = 800L
+
+        /** 信息流当前帖锚点（id=title、@ 开头）的主视区 y 范围，相对屏高。 */
+        private const val FEED_ANCHOR_START_FRAC = 0.6f
+        private const val FEED_ANCHOR_END_FRAC = 1.05f
 
         /** 横屏橙色按钮检测相关 */
         private const val ORANGE_RECT_SPAN_FRAC = 0.80f
@@ -149,6 +154,15 @@ class DramaDetector(private val service: AccessibilityService) {
 
     // 广告上滑链
     private val adSwipeChain = AdSwipeChain()
+
+    /**
+     * 信息流「当前帖刚切换」检测：新帖上屏瞬间跳过规则 confirmMs，
+     * 只是加速手段，冷却/护栏/限流一律保留。无 @title 锚点的 App 天然不触发。
+     */
+    private val feedSwitchTracker = FeedPostSwitchTracker(
+        clock = { SystemClock.uptimeMillis() },
+    )
+    private val anchorRect = Rect()
     private var lastCooldownNoticeAt = 0L
     private var lastReportLogAt = 0L
     private var lastConfirmLogAt = 0L
@@ -469,6 +483,14 @@ class DramaDetector(private val service: AccessibilityService) {
             val frameW = scan.frame.width()
             val frameH = scan.frame.height()
 
+            // 当前帖切换检测：只读已经收集到的可见节点，不额外遍历无障碍树。
+            // 锚点缺失（过渡态/非信息流）时 observe 返回 false，行为与原来完全一致。
+            val switchObs = feedSwitchTracker.observe(
+                anchors = currentPostAnchors(nodes, frameH),
+                frameH = frameH,
+                pkg = fgPkg,
+            )
+
             // 日志只在 debug 构建里打。
             // 原来这两行无条件每帧执行：字符串拼接 + logcat 写入在事件密集时
             // （红果首页轮播可到 50ms 一次）本身就是可观的开销，Release 版不需要。
@@ -484,7 +506,15 @@ class DramaDetector(private val service: AccessibilityService) {
             // 订阅规则优先；只有规则包“没有命中/未加载”时才回退内置规则。
             // 如果某条订阅规则已经命中判据，但被确认计时、规则冷却或限流抑制，
             // 本轮必须等待，不能回退到内置规则绕过这些状态检查。
-            var action = RuleEngine.match(service, nodes, pageText, frameW, frameH, fgPkg)
+            var action = RuleEngine.match(
+                ctx = service,
+                nodes = nodes,
+                pageText = pageText,
+                frameW = frameW,
+                frameH = frameH,
+                fgPkg = fgPkg,
+                bypassConfirm = switchObs.bypassConfirm,
+            )
             val ruleSuppressed = action == null && RuleEngine.isLastMatchSuppressed()
             if (action == null && !ruleSuppressed) {
                 action = DramaRules.match(nodes, pageText, frameW, frameH, fgPkg)
@@ -631,6 +661,9 @@ class DramaDetector(private val service: AccessibilityService) {
                 nextLandscapePollAt = 0L
                 
                 Log.i(TAG, "执行动作: ${action.type} (${action.reason})")
+                if (switchObs.bypassConfirm) {
+                    DevLog.event("a11y", "切换免确认: ${switchObs.key ?: "?"} → ${action.reason}")
+                }
                 DevLog.event("a11y", "${action.reason}")
                 A11yState.lastAction = action.reason
                 A11yState.lastActionAt = now
@@ -682,6 +715,34 @@ class DramaDetector(private val service: AccessibilityService) {
      * 每秒都会触发，全部落盘会把日志刷成「当前界面无需检测」的复读机，
      * 真正有用的记录（为什么该跳没跳、卡在哪个护栏）全被淹掉。
      */
+    /**
+     * 从可见节点里取当前帖的账号锚点（id=title、文本 @ 开头、落在主视区下缘）。
+     * 只复用本轮 collectNodes 已经拿到的节点，不额外做无障碍 IPC。
+     */
+    private fun currentPostAnchors(
+        nodes: List<AccessibilityNodeInfo>,
+        frameH: Int,
+    ): List<FeedPostSwitchTracker.Anchor> {
+        if (frameH <= 0) return emptyList()
+        val lo = frameH * FEED_ANCHOR_START_FRAC
+        val hi = frameH * FEED_ANCHOR_END_FRAC
+        val out = ArrayList<FeedPostSwitchTracker.Anchor>(2)
+        for (node in nodes) {
+            val id = node.viewIdResourceName ?: continue
+            if (!id.endsWith("/title")) continue
+            val title = node.text?.toString() ?: continue
+            if (!title.startsWith("@")) continue
+            try {
+                node.getBoundsInScreen(anchorRect)
+            } catch (_: Throwable) {
+                continue
+            }
+            if (anchorRect.top < lo || anchorRect.top >= hi) continue
+            out.add(FeedPostSwitchTracker.Anchor(title, anchorRect.top))
+        }
+        return out
+    }
+
     private fun report(msg: String, onResult: (String) -> Unit, log: Boolean = false) {
         if (log) {
             val now = SystemClock.uptimeMillis()
