@@ -46,7 +46,6 @@ import com.skipflow.app.ui.kit.ConfirmDialog
 import com.skipflow.app.ui.kit.Pill
 import com.skipflow.app.ui.kit.V3Card
 import com.skipflow.app.ui.kit.V3Container
-import com.skipflow.app.ui.kit.V3Footnote
 import com.skipflow.app.ui.theme.AppShape
 import com.skipflow.app.ui.theme.AppSpace
 import com.skipflow.app.ui.theme.AppType
@@ -166,7 +165,6 @@ fun SettingsScreen(
                 title = stringResource(R.string.settings_runtime_title),
                 big = stringResource(R.string.settings_runtime_big),
                 caption = stringResource(R.string.settings_runtime_sub),
-                highlighted = true,
                 onClick = onOpenDiagnostics,
                 modifier = Modifier.weight(1f),
             )
@@ -175,7 +173,7 @@ fun SettingsScreen(
                 big = if (checkingUpdate) {
                     stringResource(R.string.common_checking)
                 } else {
-                    "v$versionName"
+                    stringResource(R.string.detail_check_updates)
                 },
                 caption = if (checkingUpdate) {
                     stringResource(R.string.settings_app_update_wait)
@@ -317,14 +315,6 @@ fun SettingsScreen(
                         onClick = { confirmReset = true },
                         danger = true,
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        V3Footnote(stringResource(R.string.settings_footer, versionName))
-                    }
                 }
             }
         }

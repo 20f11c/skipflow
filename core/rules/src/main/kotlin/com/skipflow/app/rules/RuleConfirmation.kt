@@ -6,8 +6,19 @@ package com.skipflow.app.rules
  * 一条规则在条件首次成立时开始计时；之后每次扫描只要条件仍然成立，
  * 就继续累计而不是重新计时。满足 confirmMs 时返回 0 并清除本轮计时。
  */
-class RuleConfirmationTracker(private val clock: () -> Long) {
+class RuleConfirmationTracker(
+    /**
+     * 判据在确认期间短暂缺席的容忍窗口。
+     *
+     * 无障碍树在动画/广告播放下会出现单帧漏读，若一次求值未命中就立刻清零，
+     * 400ms 确认会被反复打断，表现为日志一直“判据命中但等确认”。
+     * 0 = 旧语义（任何一次未命中立即清零）。
+     */
+    private val missGraceMs: Long = 0L,
+    private val clock: () -> Long,
+) {
     private val since = HashMap<String, Long>()
+    private val lastSeenAt = HashMap<String, Long>()
 
     /**
      * 记录本次命中并返回还需等待的时间（毫秒）。返回 0 表示确认已满足，
@@ -16,15 +27,20 @@ class RuleConfirmationTracker(private val clock: () -> Long) {
     fun check(ruleId: String, confirmMs: Long): Long {
         if (confirmMs <= 0L) return 0L
         val now = clock()
+        lastSeenAt[ruleId] = now
         val first = since.getOrPut(ruleId) { now }
         val remain = (confirmMs - (now - first)).coerceAtLeast(0L)
-        if (remain == 0L) since.remove(ruleId)
+        if (remain == 0L) {
+            since.remove(ruleId)
+            lastSeenAt.remove(ruleId)
+        }
         return remain
     }
 
     /** 条件已不成立（或规则被跳过/冷却）：清除该规则计时。 */
     fun clear(ruleId: String) {
         since.remove(ruleId)
+        lastSeenAt.remove(ruleId)
     }
 
     /**
@@ -33,11 +49,23 @@ class RuleConfirmationTracker(private val clock: () -> Long) {
      */
     fun clearEvaluatedMisses(evaluated: Set<String>, matched: Set<String>) {
         if (since.isEmpty()) return
-        val stale = since.keys.filter { it in evaluated && it !in matched }
-        stale.forEach { since.remove(it) }
+        val now = clock()
+        val stale = since.keys.filter { ruleId ->
+            if (ruleId !in evaluated || ruleId in matched) return@filter false
+            if (missGraceMs <= 0L) return@filter true
+            val lastSeen = lastSeenAt[ruleId]
+            lastSeen == null || now - lastSeen > missGraceMs
+        }
+        stale.forEach {
+            since.remove(it)
+            lastSeenAt.remove(it)
+        }
     }
 
-    fun clearAll() = since.clear()
+    fun clearAll() {
+        since.clear()
+        lastSeenAt.clear()
+    }
 
     /** 仅用于诊断/测试：某条规则是否正在等待确认。 */
     fun isPending(ruleId: String): Boolean = since.containsKey(ruleId)

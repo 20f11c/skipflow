@@ -10,8 +10,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipFile
 
 /**
@@ -38,6 +41,8 @@ object Updater {
     private const val DEBUG_APK = "https://github.com/$OWNER/$REPO/releases/download/debug/app-debug.apk"
     private const val PREFS = "sd_updater"
     private const val KEY_LAST_CHECK = "last_check_ms"
+    /** Release 页面/正文远小于 1MB；限长读取防止异常响应吃内存（Kimi优化方案 B5）。 */
+    private const val MAX_CHECK_RESPONSE_BYTES = 1024 * 1024
 
     /**
      * 两次**自动**检查之间的最短间隔。
@@ -55,6 +60,7 @@ object Updater {
         data class Progress(val downloaded: Long, val total: Long) : DownloadResult()
         data class Done(val uri: Uri) : DownloadResult()
         data class Failed(val reason: String) : DownloadResult()
+        data object Cancelled : DownloadResult()
     }
 
     data class Release(
@@ -128,7 +134,7 @@ object Updater {
                     },
                 )
             }
-            val html = conn.inputStream.bufferedReader().use { it.readText() }
+            val html = readLimited(conn.inputStream)
             val incoming = parseBodyVersion(html)
                 ?: Regex("releases/tag/([^\"'?#]+)").find(html)
                     ?.groupValues?.get(1)?.let(::parseVersion)
@@ -173,6 +179,26 @@ object Updater {
     }
 
     /**
+     * 限长读取检查响应：最多 [MAX_CHECK_RESPONSE_BYTES]，超出立即失败，避免异常响应吃满内存。
+     * 用 UTF-8 解码，截断也不会产生半个字符导致崩溃。
+     */
+    private fun readLimited(input: java.io.InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        input.use {
+            while (true) {
+                val n = it.read(buf)
+                if (n < 0) break
+                if (out.size() + n > MAX_CHECK_RESPONSE_BYTES) {
+                    throw IOException("检查响应超过 ${MAX_CHECK_RESPONSE_BYTES / 1024}KB")
+                }
+                out.write(buf, 0, n)
+            }
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
+    }
+
+    /**
      * 从 release body 解析 CI 写入的版本标记：
      * `skipflow-version: 1.0.8` / `skipflow-code: 9`。
      * 调试包的 tag 固定是 "debug"，只能靠这两行判断版本。
@@ -195,113 +221,217 @@ object Updater {
 
     // ------------------------------------------------------------ 应用内下载
 
-    /** 取消标志：UI 点取消时置 true，下载循环每读一块检查一次。 */
-    @Volatile
-    private var cancelled = false
+    /** 下载世代号：取消或发起新下载时递增，避免旧任务取消态与新任务互串。 */
+    private val downloadGeneration = DownloadGeneration()
 
     fun cancelDownload() {
-        cancelled = true
+        downloadGeneration.cancel()
     }
 
     /**
-     * 应用内下载更新包，进度通过 [onResult] 实时回传。
+     * 应用内下载更新包，进度通过 [onResult] 在主线程实时回传。
      *
-     * 全程在 IO 线程：HTTP 流直接写进应用私有目录 `files/updates/`，
-     * 完成报销一份临时文件（`.part`），校验通过才改名为正式 apk —— 避免半截包被当成更新。
-     * 下载完成后回传 [DownloadResult.Done]，调用方据此拉起安装界面。
+     * 下载和校验在 IO 线程执行：HTTP 流直接写进应用私有目录 `files/updates/`，
+     * 先写临时文件（`.part`），校验通过才改名为正式 apk —— 避免半截包被当成更新。
+     * 完成后切回主线程回传 [DownloadResult.Done]，调用方据此安全更新 UI 或拉起安装界面。
      */
     suspend fun download(
         ctx: Context,
         release: Release,
         onResult: (DownloadResult) -> Unit,
-    ) = withContext(Dispatchers.IO) {
-        cancelled = false
-        val dir = File(ctx.applicationContext.filesDir, "updates").apply { mkdirs() }
-        val finalFile = File(dir, "skipflow-${release.versionCode}.apk")
-        val partFile = File(dir, "skipflow-${release.versionCode}.apk.part")
-        // 老文件先清掉，避免残留的半截包干扰
-        runCatching { if (partFile.exists()) partFile.delete() }
+    ) {
+        val myGeneration = downloadGeneration.reserve()
+        suspend fun emit(result: DownloadResult) {
+            withContext(Dispatchers.Main.immediate) { onResult(result) }
+        }
+        fun isCancelled(): Boolean = downloadGeneration.isCancelled(myGeneration)
 
-        var conn: HttpURLConnection? = null
-        try {
-            conn = URL(release.apkUrl).openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("User-Agent", "skipflow-updater")
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 20_000
-            conn.instanceFollowRedirects = true
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                onResult(DownloadResult.Failed("服务器返回 $code"))
+        withContext(Dispatchers.IO) {
+            if (isCancelled()) {
+                emit(DownloadResult.Cancelled)
                 return@withContext
             }
-            val total = conn.contentLengthLong // -1 表示服务器没给长度
-            var downloaded = 0L
-            // 进度回调节流：16KB 一块会产生上千次回调，触发同样多次的 UI 重组。
-            // 只在百分比前进至少 1%（或无总长时每 512KB）才回传一次。
-            var lastReportPct = -1
-            var lastReportBytes = 0L
-            FileOutputStream(partFile).use { out ->
-                conn.inputStream.use { input ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        if (cancelled) {
-                            onResult(DownloadResult.Failed("已取消"))
-                            runCatching { partFile.delete() }
-                            return@withContext
+
+            val dir = File(ctx.applicationContext.filesDir, "updates").apply { mkdirs() }
+            val finalFile = File(dir, "skipflow-${release.versionCode}.apk")
+            val partFile = partFileFor(dir, release.versionCode, myGeneration)
+            // 每个下载世代独立 .part，避免旧任务取消清理误删新任务正在写入的临时包。
+            runCatching { if (partFile.exists()) partFile.delete() }
+
+            var conn: HttpURLConnection? = null
+            try {
+                conn = URL(release.apkUrl).openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("User-Agent", "skipflow-updater")
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 20_000
+                conn.instanceFollowRedirects = true
+                val code = conn.responseCode
+                if (isCancelled()) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Cancelled)
+                    return@withContext
+                }
+                if (code !in 200..299) {
+                    emit(DownloadResult.Failed("服务器返回 $code"))
+                    return@withContext
+                }
+                val total = conn.contentLengthLong // -1 表示服务器没给长度
+                var downloaded = 0L
+                // 进度回调节流：16KB 一块会产生上千次回调，触发同样多次的 UI 重组。
+                // 只在百分比前进至少 1%（或无总长时每 512KB）才回传一次。
+                var lastReportPct = -1
+                var lastReportBytes = 0L
+                FileOutputStream(partFile).use { out ->
+                    conn.inputStream.use { input ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            if (isCancelled()) {
+                                runCatching { partFile.delete() }
+                                emit(DownloadResult.Cancelled)
+                                return@withContext
+                            }
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            downloaded += n
+                            val pct = if (total > 0) (downloaded * 100 / total).toInt() else -1
+                            val shouldReport = if (pct >= 0) {
+                                pct != lastReportPct
+                            } else {
+                                downloaded - lastReportBytes >= 512 * 1024
+                            }
+                            if (shouldReport) {
+                                lastReportPct = pct
+                                lastReportBytes = downloaded
+                                emit(DownloadResult.Progress(downloaded, total))
+                            }
                         }
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        downloaded += n
-                        val pct = if (total > 0) (downloaded * 100 / total).toInt() else -1
-                        val shouldReport = if (pct >= 0) {
-                            pct != lastReportPct
-                        } else {
-                            downloaded - lastReportBytes >= 512 * 1024
-                        }
-                        if (shouldReport) {
-                            lastReportPct = pct
-                            lastReportBytes = downloaded
-                            onResult(DownloadResult.Progress(downloaded, total))
-                        }
+                        out.flush()
                     }
-                    out.flush()
+                }
+                if (isCancelled()) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Cancelled)
+                    return@withContext
+                }
+                // 收尾补一次 100%，避免最后一个百分点因节流没报到
+                emit(DownloadResult.Progress(downloaded, total))
+
+                // 校验：不只是 ZIP 结构，还要证明"是这个产品、这个版本、这个签名"（Kimi优化方案 §3.2）。
+                if (!partFile.exists() || partFile.length() < 100_000L) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Failed("文件不完整"))
+                    return@withContext
+                }
+                val valid = runCatching {
+                    ZipFile(partFile).use { zip -> zip.getEntry("AndroidManifest.xml") != null }
+                }.getOrDefault(false)
+                if (!valid) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Failed("安装包校验失败"))
+                    return@withContext
+                }
+                val identityError = verifyArchiveIdentity(ctx, partFile, release.versionCode)
+                if (identityError != null) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Failed(identityError))
+                    return@withContext
+                }
+                if (isCancelled()) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Cancelled)
+                    return@withContext
+                }
+
+                if (!commitDownloadedApk(partFile, finalFile)) {
+                    runCatching { partFile.delete() }
+                    emit(DownloadResult.Failed("保存失败"))
+                    return@withContext
+                }
+                emit(DownloadResult.Done(apkUri(ctx, finalFile)))
+            } catch (e: Exception) {
+                runCatching { partFile.delete() }
+                if (isCancelled()) emit(DownloadResult.Cancelled)
+                else emit(DownloadResult.Failed(e.message ?: "下载失败"))
+            } finally {
+                runCatching { conn?.disconnect() }
+            }
+        }
+    }
+
+    /**
+     * 校验下载包的产品身份：包名、versionCode、签名证书指纹必须与当前已安装应用一致。
+     * 返回 null 表示通过，否则返回失败原因（Kimi优化方案 §3.2）。
+     *
+     * ZIP 结构可读只证明"是个 apk"，证明不了"是我们的 apk"。签名指纹比对把信任
+     * 从"网络/CDN"降到"本机已装证书"，防止链路被劫持后装入任意包。
+     */
+    private fun verifyArchiveIdentity(ctx: Context, file: File, expectedCode: Int): String? {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            android.content.pm.PackageManager.GET_SIGNATURES
+        }
+        val archiveInfo = try {
+            ctx.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
+        } catch (_: Throwable) {
+            return "无法解析安装包"
+        } ?: return "无法解析安装包"
+
+        // 包名必须是当前产品（正式版 com.skipflow.app / 调试版 com.skipflow.app.debug）
+        if (archiveInfo.packageName != ctx.packageName) {
+            return "安装包包名不匹配"
+        }
+        // 归档 versionCode 必须等于清单声明的目标版本，且高于当前安装版本
+        @Suppress("DEPRECATION")
+        val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.longVersionCode.toInt()
+        } else {
+            archiveInfo.versionCode
+        }
+        if (archiveCode != expectedCode) return "安装包版本不匹配"
+        if (archiveCode <= currentVersionCode(ctx)) return "安装包不是更新版本"
+
+        // 签名证书指纹必须与当前安装版本一致（升级路径兼容）
+        val archiveCerts = signingCertDigests(archiveInfo)
+        val installedCerts = try {
+            @Suppress("DEPRECATION")
+            val installed = ctx.packageManager.getPackageInfo(ctx.packageName, flags)
+            signingCertDigests(installed)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (archiveCerts.isEmpty()) return "安装包缺少签名"
+        if (installedCerts.isEmpty()) return "无法读取当前签名"
+        if (archiveCerts != installedCerts) return "安装包签名与当前版本不一致"
+        return null
+    }
+
+    /** 取签名证书 SHA-256 指纹列表；兼容 API 28 前后两种签名信息结构。 */
+    private fun signingCertDigests(info: android.content.pm.PackageInfo): List<String> {
+        val digests = mutableListOf<String>()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val infoList = info.signingInfo?.apkContentsSigners.orEmpty()
+                infoList.forEach { sig ->
+                    MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                        .joinToString("") { "%02x".format(it) }
+                        .let { digests += it }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures?.forEach { sig ->
+                    MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                        .joinToString("") { "%02x".format(it) }
+                        .let { digests += it }
                 }
             }
-            // 收尾补一次 100%，避免最后一个百分点因节流没报到
-            onResult(DownloadResult.Progress(downloaded, total))
-
-            // 校验：文件大小 + ZIP 结构，任何一个不过就当下载失败
-            if (!partFile.exists() || partFile.length() < 100_000L) {
-                onResult(DownloadResult.Failed("文件不完整"))
-                runCatching { partFile.delete() }
-                return@withContext
-            }
-            val valid = runCatching {
-                ZipFile(partFile).use { zip -> zip.getEntry("AndroidManifest.xml") != null }
-            }.getOrDefault(false)
-            if (!valid) {
-                onResult(DownloadResult.Failed("安装包校验失败"))
-                runCatching { partFile.delete() }
-                return@withContext
-            }
-
-            runCatching {
-                if (finalFile.exists()) finalFile.delete()
-                partFile.renameTo(finalFile)
-            }
-            if (!finalFile.exists()) {
-                onResult(DownloadResult.Failed("保存失败"))
-                return@withContext
-            }
-            onResult(DownloadResult.Done(apkUri(ctx, finalFile)))
-        } catch (e: Exception) {
-            onResult(DownloadResult.Failed(e.message ?: "下载失败"))
-            runCatching { partFile.delete() }
-        } finally {
-            runCatching { conn?.disconnect() }
+        } catch (_: Throwable) {
+            return emptyList()
         }
+        return digests.sorted()
     }
 
     /** 把私有目录里的 APK 转成 content:// URI，供系统安装器读取。 */
@@ -327,5 +457,49 @@ object Updater {
             return
         }
         ctx.startActivity(intent)
+    }
+}
+
+/** Commit a verified download only when replacement and rename both succeed. */
+internal fun commitDownloadedApk(partFile: File, finalFile: File): Boolean {
+    if (!partFile.isFile) return false
+    val expectedLength = partFile.length()
+    if (expectedLength <= 0L) return false
+    if (finalFile.exists() && !finalFile.delete()) return false
+    if (!partFile.renameTo(finalFile)) return false
+
+    val committed = finalFile.isFile && finalFile.length() == expectedLength && !partFile.exists()
+    if (!committed) runCatching { finalFile.delete() }
+    return committed
+}
+
+/** Per-download generation token shared by [Updater] and unit tests. */
+internal class DownloadGeneration {
+    private val current = AtomicLong(0L)
+
+    fun reserve(): Long = current.incrementAndGet()
+
+    fun cancel(): Long = current.incrementAndGet()
+
+    fun isCancelled(token: Long): Boolean = current.get() != token
+}
+
+/** Unique temp file per (versionCode, generation) so cancelled tasks never delete a newer download's part file. */
+internal fun partFileFor(dir: File, versionCode: Int, token: Long): File =
+    File(dir, "skipflow-$versionCode-$token.apk.part")
+
+/** Decide whether a download callback for [eventSession] may update the UI banner. */
+internal fun resolveDownloadBannerState(
+    current: Updater.DownloadResult?,
+    event: Updater.DownloadResult,
+    eventSession: Int,
+    activeSession: Int,
+): Updater.DownloadResult? {
+    if (eventSession != activeSession) return current
+    return when (event) {
+        is Updater.DownloadResult.Cancelled,
+        is Updater.DownloadResult.Done -> null
+        is Updater.DownloadResult.Progress,
+        is Updater.DownloadResult.Failed -> event
     }
 }

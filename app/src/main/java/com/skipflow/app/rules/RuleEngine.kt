@@ -1,6 +1,7 @@
 package com.skipflow.app.rules
 
 import android.content.Context
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
@@ -41,6 +42,12 @@ object RuleEngine {
     private const val CACHE_TTL_MS = 10 * 60_000L
 
     /**
+     * 确认期容忍一次无障碍树短暂漏读（约一到两个扫描间隔）。
+     * 避免动态页/动画导致 400ms 确认反复从头计时，只清真正持续消失的规则。
+     */
+    private const val CONFIRM_MISS_GRACE_MS = 700L
+
+    /**
      * 编译好的一条规则。
      *
      * [regexes] 是**预编译**的正则：正则编译是匹配里最贵的一步，
@@ -78,7 +85,10 @@ object RuleEngine {
      * 规则确认计时器：只看「这条规则的条件是否连续成立」，不再用整页
      * pageText 的指纹（点赞数/播放按钮等无关变化不再打断确认）。
      */
-    private val confirmTracker = RuleConfirmationTracker { SystemClock.elapsedRealtime() }
+    private val confirmTracker = RuleConfirmationTracker(
+        clock = { SystemClock.elapsedRealtime() },
+        missGraceMs = CONFIRM_MISS_GRACE_MS,
+    )
 
     /** 规则的 per-rule 动作冷却（cooldownMs）。 */
     private val ruleCooldown = RuleCooldownTracker { SystemClock.elapsedRealtime() }
@@ -127,19 +137,20 @@ object RuleEngine {
     private var pendingConfirmPackage: String? = null
 
     /**
-     * 规则首次命中的时刻（uptimeMillis）。
+     * 当前候选动作的首次命中计时。
      *
-     * 用来算「识别到广告 → 动作发出」的真实耗时。起点放在**首次判据命中**，
-     * 不是动作执行前 —— 后者只能测出手势耗时（几毫秒），没有意义。
+     * 绑定到产生命中的规则（stateKey）：确认等待期间同一规则重扫保留原起点，
+     * 换成另一条规则/广告则重新起算；被冷却/限流拦截、规则失效或离开目标页时清空，
+     * 避免上一次候选的起点污染下一次成功动作的响应耗时。
      */
-    @Volatile
-    private var firstHitAt = 0L
+    private val firstHit = FirstHitTracker { SystemClock.uptimeMillis() }
 
     /** 取出并清空首次命中时刻；没有则返回 0。 */
-    fun consumeFirstHitAt(): Long {
-        val v = firstHitAt
-        firstHitAt = 0L
-        return v
+    fun consumeFirstHitAt(): Long = firstHit.consume()
+
+    /** 丢弃尚未执行的候选计时（候选被拦截、离开目标页或检测器提前放弃动作时调用）。 */
+    fun clearFirstHitAt() {
+        firstHit.clear()
     }
 
     /** 因 App 版本过低被跳过的规则 id，供诊断页展示。 */
@@ -197,11 +208,14 @@ object RuleEngine {
         lastPendingRemainMs = 0L
         lastMatchSuppressedRuleId = null
         lastMatchSuppressedReason = null
+        firstHit.clear()
     }
 
     /**
      * 用订阅规则匹配一次动作。返回 null 表示「规则包没命中」或「被护栏拦下」，
      * 调用方应当继续用内置规则兜底。
+     *
+     * 线程契约：必须在无障碍主线程调用（确认/冷却/限流状态非线程安全，debug 下会断言）。
      */
     fun match(
         ctx: Context,
@@ -210,7 +224,19 @@ object RuleEngine {
         frameW: Int,
         frameH: Int,
         fgPkg: String,
+        /**
+         * 信息流「当前帖刚切换」信号：为真时跳过 confirmMs 等待，但仍保留冷却、
+         * 护栏、限流。默认 false，保证非信息流调用与其它测试行为不变。
+         */
+        bypassConfirm: Boolean = false,
     ): DramaAction? {
+        // 确认/冷却/限流状态是非线程安全的裸 HashMap；debug 下断言主线程契约，
+        // 防止未来误从其它线程调用导致状态竞争（Kimi优化方案 §8.12）。
+        if (BuildConfig.DEBUG) {
+            check(Looper.myLooper() == Looper.getMainLooper()) {
+                "RuleEngine.match 必须在主线程调用"
+            }
+        }
         matchedInScan.clear()
         evaluatedInScan.clear()
         pendingConfirmWait = 0L
@@ -220,87 +246,119 @@ object RuleEngine {
         lastMatchSuppressedRuleId = null
         lastMatchSuppressedReason = null
         try {
-            if (frameW <= 0 || frameH <= 0) return null
+            if (frameW <= 0 || frameH <= 0) {
+                firstHit.clear()
+                return null
+            }
             compiledRules(ctx)
             val rules = compiledByPackage[fgPkg] ?: compiledWildcard
-            if (rules.isEmpty()) return null
+            if (rules.isEmpty()) {
+                firstHit.clear()
+                return null
+            }
 
             val landscape = frameW > frameH
-            val hasControls = DramaRules.hasPlaybackControls(pageText)
-            val countdown = DramaRules.remainingCountdownSeconds(pageText)
-            val listing = DramaRules.isListingPage(pageText)
+            var hasControlsLoaded = false
+            var hasControls = false
+            var countdownLoaded = false
+            var countdown: Int? = null
+            var listingLoaded = false
+            var listing = false
             val wrappedNodes = LazyRuleNodes(nodes)
-            val switchCache = HashMap<String, Boolean>()
+            var switchCache: HashMap<String, Boolean>? = null
 
             for (rule in rules) {
                 val spec = rule.spec
+                // 确认计时键必须跨订阅隔离：两个订阅都用 sparse-fallback 这类同名 id 时，
+                // 裸 spec.id 会让确认状态互相干扰。复用 cooldownKey（subId:ruleId）。
+                val stateKey = rule.cooldownKey
 
                 // 开关 0：实时判断规则开关。必须在匹配时读，不能放编译阶段 ——
                 // 编译结果会缓存，放那里会让「切换开关」延迟到重新编译才生效。
                 if (spec.switch.isNotEmpty()) {
                     val key = RuleSwitchStore.keyOf(rule.subId, spec.switch)
-                    val on = switchCache.getOrPut(key) {
+                    val cache = switchCache ?: HashMap<String, Boolean>(4).also { switchCache = it }
+                    val on = cache.getOrPut(key) {
                         RuleSwitchStore.isOn(ctx, key, switchDefaults[key] ?: true)
                     }
                     if (!on) {
-                        confirmTracker.clear(spec.id)
+                        confirmTracker.clear(stateKey)
                         continue
                     }
                 }
 
                 // 护栏 1：列表页（首页/详情/剧场）不触发任何动作，避免误点导航
                 // 抖音这类信息流 App 顶部必有「推荐/搜索」，规则显式声明 skipGuardrails 时跳过
-                if (listing && !spec.skipGuardrails) {
-                    // 被通用护栏拦下 = 本轮条件不成立，确认计时必须清零，
-                    // 不能把护栏期间的时间累计成“已确认”。
-                    confirmTracker.clear(spec.id)
-                    continue
+                if (!spec.skipGuardrails) {
+                    if (!listingLoaded) {
+                        listing = DramaRules.isListingPage(pageText)
+                        listingLoaded = true
+                    }
+                    if (listing) {
+                        // 被通用护栏拦下 = 本轮条件不成立，确认计时必须清零，
+                        // 不能把护栏期间的时间累计成“已确认”。
+                        confirmTracker.clear(stateKey)
+                        continue
+                    }
                 }
 
                 // 护栏 2：正剧保护。只有 immediate 的规则（片尾）能越过它
                 // 抖音侧边必有「评论/收藏/分享」，同样按 skipGuardrails 跳过
-                if (hasControls && !spec.immediate && !spec.skipGuardrails) {
-                    confirmTracker.clear(spec.id)
-                    continue
+                if (!spec.immediate && !spec.skipGuardrails) {
+                    if (!hasControlsLoaded) {
+                        hasControls = DramaRules.hasPlaybackControls(pageText)
+                        hasControlsLoaded = true
+                    }
+                    if (hasControls) {
+                        confirmTracker.clear(stateKey)
+                        continue
+                    }
                 }
 
                 // 护栏 3：倒计时窗口内不滑动（点击「跳过」仍然允许）
-                if (countdown != null && spec.action.startsWith("swipe")) {
-                    confirmTracker.clear(spec.id)
-                    continue
+                if (spec.action.startsWith("swipe")) {
+                    if (!countdownLoaded) {
+                        countdown = DramaRules.remainingCountdownSeconds(pageText)
+                        countdownLoaded = true
+                    }
+                    if (countdown != null) {
+                        confirmTracker.clear(stateKey)
+                        continue
+                    }
                 }
 
                 // 护栏 4：横屏只允许点击跳过按钮，不做任何滑动
                 if (landscape && spec.action.startsWith("swipe")) {
-                    confirmTracker.clear(spec.id)
+                    confirmTracker.clear(stateKey)
                     continue
                 }
 
-                evaluatedInScan += spec.id
+                evaluatedInScan += stateKey
                 val hit = evaluate(
                     spec, rule.regexes, wrappedNodes, pageText, frameW, frameH,
                 ) ?: continue
-                matchedInScan += spec.id
+                matchedInScan += stateKey
                 // 记下第一次判据命中的时刻，供检测器算响应耗时
-                if (firstHitAt == 0L) firstHitAt = SystemClock.uptimeMillis()
+                firstHit.markHit(stateKey)
 
                 // 规则自身的动作冷却：刚对同一规则动过手，在 cooldownMs 内
                 // 不重新进入 confirm 等待，也不让更低优先级规则趁冷却期命中。
                 val ruleKey = rule.cooldownKey
                 if (!ruleCooldown.isReady(ruleKey, spec.cooldownMs)) {
-                    confirmTracker.clear(spec.id)
+                    confirmTracker.clear(stateKey)
                     pendingConfirmWait = 0L
                     pendingConfirmPackage = null
                     lastMatchSuppressedRuleId = spec.id
                     lastMatchSuppressedReason = "cooldown"
+                    firstHit.clear()
                     return null
                 }
 
                 // 护栏 5：持久确认。同一规则条件连续存在够 confirmMs 才算数，
                 // 用来吃掉「广告→正剧」那种只闪 400ms 的过渡帧。
                 // 稀疏树除外：检测器那边已经有一份 800ms 确认，重复计时会变 1.6s。
-                if (spec.confirmMs > 0 && spec.id != "sparse-fallback") {
-                    val remain = confirmTracker.check(spec.id, spec.confirmMs)
+                if (spec.confirmMs > 0 && spec.id != "sparse-fallback" && !bypassConfirm) {
+                    val remain = confirmTracker.check(stateKey, spec.confirmMs)
                     if (remain > 0L) {
                         // 记下还要等多久，让检测器安排一次精准重扫。
                         lastPendingRuleId = spec.id
@@ -322,6 +380,7 @@ object RuleEngine {
                     }
                     lastMatchSuppressedRuleId = spec.id
                     lastMatchSuppressedReason = "throttle"
+                    firstHit.clear()
                     return null
                 }
 
@@ -335,7 +394,13 @@ object RuleEngine {
                     immediate = spec.immediate,
                 )
             }
+            // 本轮没有任何候选命中（或候选已被护栏跳过）：不保留旧起点。
+            firstHit.clear()
             return null
+        } catch (t: Throwable) {
+            // 异常同样不能把旧起点留给下一次成功动作。
+            firstHit.clear()
+            throw t
         } finally {
             // 只有本轮确实求值过且未命中的规则才清除确认计时。
             // 提前命中返回后，后面的规则本轮没有求值，不能当作“条件消失”：
@@ -433,11 +498,24 @@ object RuleEngine {
         runCatching {
             for (sub in SubscriptionStore.load(ctx)) {
                 if (!sub.enabled) continue
-                // 缓存优先；官方源还没拉过时用打包进 APK 的那份，保证首启可用
-                val pkg = RuleStore.cached(ctx, sub.id)
-                    ?: (if (sub.id in RuleStore.OFFICIAL_IDS) RuleStore.builtIn(ctx, sub.id) else null)
-                    ?: continue
+                // 与 SubscriptionController.bootstrap 用同一套选择逻辑：取磁盘缓存与
+                // APK 内置里版本较新的那份。原来这里只做「缓存优先」，导致 APK 内置了
+                // 更高版本的新规则时，磁盘旧缓存仍然盖住它 —— 新规则永远不生效，
+                // 且 UI（走 bootstrap）显示新版、引擎执行旧版，行为不一致。
+                val cached = RuleStore.cached(ctx, sub.id)
+                val builtIn = if (sub.id in RuleStore.OFFICIAL_IDS) {
+                    RuleStore.builtIn(ctx, sub.id)
+                } else {
+                    null
+                }
+                val pkg = RuleStore.preferNewerLocal(cached, builtIn) ?: continue
                 if (!versionAtLeast(pkg.minAppVersion)) continue
+                // 本地包名授权：远程规则不能自我授权操作某个 App。
+                // 未授权的包名在编译期整条丢弃，第三方源无法靠规则内容越过（Kimi优化方案 §3.1）。
+                if (!TargetGrantStore.isAllowed(ctx, sub.id, pkg.packageName, pkg.trust)) {
+                    Log.d(TAG, "订阅 ${sub.id} 目标包 ${pkg.packageName} 未授权，已跳过")
+                    continue
+                }
                 // 套用用户本地编辑过的判据；未改过的规则保持源里的原样
                 val overrides = RuleOverrideStore.load(ctx, sub.id)
                 // 记录开关默认值，供 match 时判断（不参与过滤，只提供默认值）
@@ -518,4 +596,36 @@ object RuleEngine {
      */
     private fun versionAtLeast(required: String?): Boolean =
         Version.atLeast(BuildConfig.VERSION_NAME, required)
+}
+
+/**
+ * 响应耗时起点跟踪器（纯状态，时钟可注入，便于单测）。
+ *
+ * 语义：
+ * - `markHit(key)`：同一条规则（key 相同）在确认等待期间重复命中，保留最早起点；
+ *   换成另一条规则/另一个候选则从当前时刻重新起算。
+ * - `clear()`：候选被拦截/放弃/离开目标页时丢弃起点。
+ * - `consume()`：动作真正执行后取出起点并清空，返回 0 表示没有有效起点。
+ */
+internal class FirstHitTracker(private val clock: () -> Long) {
+    private var key: String? = null
+    private var hitAt: Long = 0L
+
+    fun markHit(candidateKey: String) {
+        if (key != candidateKey) {
+            key = candidateKey
+            hitAt = clock()
+        }
+    }
+
+    fun clear() {
+        key = null
+        hitAt = 0L
+    }
+
+    fun consume(): Long {
+        val value = hitAt
+        clear()
+        return value
+    }
 }

@@ -30,6 +30,9 @@ object StatsStore {
     private const val LAT_SUM = "lat_sum"
     private const val LAT_N = "lat_n"
 
+    /** 上次 prune 的日期：只在跨天时清理过期键，避免每次动作全表拷贝（Kimi优化方案 B5）。 */
+    @Volatile private var lastPruneDay: String = ""
+
     data class Row(val packageName: String, val label: String, val count: Int)
 
     private fun prefs(ctx: Context) =
@@ -47,7 +50,11 @@ object StatsStore {
                 .putLong(KEY_LAST, System.currentTimeMillis())
             if (label.isNotBlank()) editor.putString(LABEL_PREFIX + packageName, label)
             editor.apply()
-            prune(p)
+            // 只在跨天时 prune：原来每次动作都全表拷贝过滤，动作频繁时不必要。
+            if (day != lastPruneDay) {
+                lastPruneDay = day
+                prune(p)
+            }
         }
     }
 
@@ -91,6 +98,40 @@ object StatsStore {
             .sortedWith(compareByDescending<Row> { it.count }.thenBy { it.packageName })
     }.getOrDefault(emptyList())
 
+    /**
+     * 今天各 App 的触发次数。
+     *
+     * 应用列表沿用最近 7 天出现过的包（今日 0 次也保留，避免某天没用就整张卡消失），
+     * 但显示的 count 只统计今天；排序按今日次数优先，其次近 7 天总量。
+     */
+    fun todayRows(ctx: Context): List<Row> = runCatching {
+        val p = prefs(ctx)
+        val valid = orderedDayKeys(WINDOW_DAYS).toSet()
+        val today = dayKey(System.currentTimeMillis())
+        val weekCounts = HashMap<String, Int>()
+        val todayCounts = HashMap<String, Int>()
+        for ((key, value) in p.all) {
+            val (day, pkg) = splitDayKey(key) ?: continue
+            if (day !in valid) continue
+            val n = (value as? Number)?.toInt() ?: 0
+            weekCounts[pkg] = (weekCounts[pkg] ?: 0) + n
+            if (day == today) todayCounts[pkg] = (todayCounts[pkg] ?: 0) + n
+        }
+        weekCounts.keys
+            .map { pkg ->
+                Row(
+                    packageName = pkg,
+                    label = p.getString(LABEL_PREFIX + pkg, null) ?: pkg,
+                    count = todayCounts[pkg] ?: 0,
+                )
+            }
+            .sortedWith(
+                compareByDescending<Row> { it.count }
+                    .thenByDescending { weekCounts[it.packageName] ?: 0 }
+                    .thenBy { it.packageName },
+            )
+    }.getOrDefault(emptyList())
+
     fun totalToday(ctx: Context): Int = dailyTotals(ctx).lastOrNull() ?: 0
 
     fun lastAt(ctx: Context): Long = runCatching {
@@ -126,9 +167,13 @@ object StatsStore {
         }.reversed()
     }
 
-    /** 本地日期。SimpleDateFormat 不是线程安全的，每次新建（一天调几次，代价可忽略）。 */
-    private fun dayKey(at: Long): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(at))
+    /** 本地日期。SimpleDateFormat 非线程安全，用 ThreadLocal 复用，避免高频分配。 */
+    private val dayFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat =
+            SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
+
+    private fun dayKey(at: Long): String = dayFormat.get()!!.format(Date(at))
 
     /**
      * 清掉过期的计数键。

@@ -38,6 +38,7 @@ import com.skipflow.app.rules.RuleSubscription
 import com.skipflow.app.rules.StatsStore
 import com.skipflow.app.state.SubscriptionController
 import com.skipflow.app.ui.components.AppIcons
+import com.skipflow.app.ui.components.StatusGlyphState
 import com.skipflow.app.ui.components.UpdateDownloadBanner
 import com.skipflow.app.ui.home.HomeScreen
 import com.skipflow.app.ui.home.PermissionRow
@@ -71,18 +72,31 @@ fun RootApp(
     onThemeModeChange: (ThemeMode) -> Unit,
 ) {
     val ctx = LocalContext.current
-    var stack by rememberSaveable { mutableStateOf(arrayListOf(routeFor(initialExtra))) }
+    var stack by rememberSaveable {
+        val initialRoute = routeFor(initialExtra)
+        val initialStack = if (
+            initialRoute == ROUTE_HOME || initialRoute == ROUTE_SOURCES || initialRoute == ROUTE_SETTINGS
+        ) {
+            arrayListOf(initialRoute)
+        } else {
+            arrayListOf(ROUTE_HOME, initialRoute)
+        }
+        mutableStateOf(initialStack)
+    }
     val route = stack.last()
     val tab = tabOf(route)
 
     var tick by remember { mutableIntStateOf(0) }
-    var statsTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000)
             tick++
         }
     }
+    // 统计与最近活动用 2 秒节拍刷新：原来 statsTick 声明后从未自增（死状态），
+    // 而 statsRows 等又把每秒的 tick 放进 key，等于每秒查一次 SQLite。
+    // 现在让 statsTick 跟随每两拍变化，既修好「最近活动永不刷新」，又把查询频率降到设计值。
+    val statsTick = tick / 2
     // 系统权限查询（无障碍是否启用、电池优化、通知）走 Binder，开销比读内存大得多。
     // 每秒查一遍毫无必要 —— 这些状态几秒内不会变。单独用 5 秒的慢节拍。
     var slowTick by remember { mutableIntStateOf(0) }
@@ -144,30 +158,64 @@ fun RootApp(
     var availableUpdate by remember { mutableStateOf<Updater.Release?>(null) }
     // 应用内下载状态：null = 没在下载；非 null = 正在下载/完成/失败
     var downloadState by remember { mutableStateOf<Updater.DownloadResult?>(null) }
+    var downloadSession by remember { mutableIntStateOf(0) }
     var showReward by remember { mutableStateOf(false) }
     var devLogEnabled by remember { mutableStateOf(DevLog.isEnabled(ctx)) }
     var logCount by remember { mutableLongStateOf(0L) }
 
     val enabledCount = subscriptions.count { it.enabled }
-    val running = a11yConnected
+    val hasEnabledSources = enabledCount > 0
+    val homeStatus = when {
+        !targetInstalled -> StatusGlyphState.Blocked
+        !hasEnabledSources -> StatusGlyphState.Paused
+        a11yConnected -> StatusGlyphState.Running
+        else -> StatusGlyphState.Paused
+    }
+    val running = homeStatus == StatusGlyphState.Running
     val p = LocalPalette.current
 
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // 64 = 悬浮 dock 高度，14 = 底部外边距，再留一点呼吸
-    val bottomInset = 64.dp + 14.dp + navInset + 8.dp
+    val isPrimaryRoute = route == ROUTE_HOME || route == ROUTE_SOURCES || route == ROUTE_SETTINGS
+    val showBottomNav = stack.size <= 1 && isPrimaryRoute
+    // 根 tab 为悬浮 dock 留空间；二级页只留系统导航栏与内容呼吸区。
+    val bottomInset = if (showBottomNav) 64.dp + 14.dp + navInset + 8.dp else navInset + 16.dp
 
-    val statsRows = remember(tick, statsTick) { StatsStore.rows(ctx) }
+    val statsRows = remember(statsTick) { StatsStore.todayRows(ctx) }
     // 最近活动 = 最近日志（方案 §5.1 第 5 项）。只取信息级以上，避免被调试日志淹没。
-    // 首页「最近活动」：原来每秒查一次 SQLite。改成跟着 2 秒的 statsTick 走，
-    // 而且只在首页才需要 —— 其它页面白查。
+    // 首页「最近活动」跟随 2 秒的 statsTick，且只在首页查询。
     val recentLogLines = remember(statsTick, route) {
         if (route != ROUTE_HOME) emptyList()
-        else DevLog.query(limit = 3, minLevel = 'I')
-            .map { "${relativeTime(it.at)} · ${it.message.take(28)}" }
+        else DevLog.query(limit = 12, minLevel = 'I', keyword = "[scan]")
+            .asSequence()
+            // [a11y] 镜像记录不带 [scan]，因此首页只查询 scan 类日志。
+            .mapNotNull { entry ->
+                val raw = entry.message.lineSequence().firstOrNull()?.trim().orEmpty()
+                if (raw.isBlank()) return@mapNotNull null
+                val category = Regex("^\\[([^]]+)]\\s*").find(raw)?.groupValues?.getOrNull(1)
+                val body = raw.replaceFirst(Regex("^\\[[^]]+]\\s*"), "").trim()
+                if (!category.equals("scan", ignoreCase = true)) return@mapNotNull null
+                val summary = when {
+                    body.startsWith("已执行:") ->
+                        ctx.getString(R.string.home_activity_skipped, body.substringAfter(':').trim())
+                    body == "动作执行失败" -> ctx.getString(R.string.home_activity_failed)
+                    else -> return@mapNotNull null
+                }
+                "${relativeTime(entry.at)} · $summary"
+            }
+            .take(3)
+            .toList()
     }
-    val dailyTotals = remember(tick, statsTick) { StatsStore.dailyTotals(ctx) }
+    val dailyTotals = remember(statsTick) { StatsStore.dailyTotals(ctx) }
     val totalToday = dailyTotals.lastOrNull() ?: 0
-    val lastAt = remember(tick, statsTick) { StatsStore.lastAt(ctx) }
+    val lastAt = remember(statsTick) { StatsStore.lastAt(ctx) }
+
+    val homeSubtitle = when {
+        !targetInstalled -> stringResource(R.string.state_no_target)
+        !hasEnabledSources -> stringResource(R.string.rule_summary_none)
+        a11yConnected -> stringResource(R.string.home_caption_connected, enabledCount)
+        !a11yEnabledInSettings -> stringResource(R.string.state_a11y_off)
+        else -> stringResource(R.string.state_running_waiting_a11y)
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -221,21 +269,8 @@ fun RootApp(
         when {
             route == ROUTE_HOME -> HomeScreen(
                 running = running,
-                headline = when {
-                    !targetInstalled -> stringResource(R.string.state_cannot_run)
-                    running -> stringResource(R.string.state_running)
-                    else -> stringResource(R.string.home_status_paused)
-                },
-                subtitle = when {
-                    !targetInstalled -> stringResource(R.string.state_no_target)
-                    running && a11yConnected -> stringResource(
-                        R.string.state_running_connected,
-                        enabledCount,
-                    )
-                    running -> stringResource(R.string.state_running_waiting_a11y)
-                    !a11yEnabledInSettings -> stringResource(R.string.state_a11y_off)
-                    else -> stringResource(R.string.state_waiting_target)
-                },
+                status = homeStatus,
+                subtitle = homeSubtitle,
                 permissions = listOf(
                     PermissionRow(
                         title = stringResource(R.string.perm_battery),
@@ -306,14 +341,19 @@ fun RootApp(
                 recentActivity = recentLogLines,
                 onOpenSources = { push(ROUTE_SOURCES) },
                 onOpenLog = { push(ROUTE_LOG) },
-                actionLabel = when {
-                    !targetInstalled -> null
-                    !a11yEnabledInSettings -> ctx.getString(R.string.home_cd_start)
-                    else -> null
-                },
-                onAction = { AutoPlayAccessibilityService.openSettings(ctx) },
                 onStatusClick = { AutoPlayAccessibilityService.openSettings(ctx) },
                 bottomInset = bottomInset,
+                a11yConnected = a11yConnected,
+                statusActionLabel = if (targetInstalled && !hasEnabledSources) {
+                    stringResource(R.string.rule_go_subscribe)
+                } else {
+                    null
+                },
+                onStatusAction = if (targetInstalled && !hasEnabledSources) {
+                    { navigateTo(ROUTE_SOURCES) }
+                } else {
+                    null
+                },
             )
 
             route == ROUTE_SOURCES -> SubscribeScreen(
@@ -546,6 +586,12 @@ fun RootApp(
                         bottomInset = bottomInset,
                         pinned = subs.pinnedSourceId == sub.id,
                         onPinToggle = { subs.togglePinned(sub.id) },
+                        targetGranted = remember(sub.id, subs.switchRevision, packages[sub.id]) {
+                            subs.isTargetGranted(sub)
+                        },
+                        targetPackage = subs.targetPackageOf(sub),
+                        onGrantTarget = { subs.grantTarget(sub) },
+                        onRevokeTarget = { subs.revokeTarget(sub) },
                     )
                 }
             }
@@ -555,7 +601,12 @@ fun RootApp(
         UpdateDownloadBanner(
             state = downloadState,
             onCancel = {
+                downloadSession += 1
                 Updater.cancelDownload()
+                downloadState = null
+            },
+            onDismiss = {
+                downloadSession += 1
                 downloadState = null
             },
             modifier = Modifier
@@ -563,11 +614,13 @@ fun RootApp(
                 .padding(bottom = bottomInset),
         )
 
-        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-            BottomNav(
-                current = tab,
-                onSelect = { navigateTo(routeOf(it)) },
-            )
+        if (showBottomNav) {
+            Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                BottomNav(
+                    current = tab,
+                    onSelect = { navigateTo(routeOf(it)) },
+                )
+            }
         }
 
         RewardSheet(visible = showReward, onDismiss = { showReward = false })
@@ -611,20 +664,28 @@ fun RootApp(
                 val rel = availableUpdate
                 availableUpdate = null
                 if (rel != null) {
+                    val session = downloadSession + 1
+                    downloadSession = session
                     downloadState = Updater.DownloadResult.Progress(0L, -1L)
                     scope.launch {
                         Updater.download(ctx, rel) { result ->
-                            downloadState = result
+                            if (session != downloadSession) return@download
+                            downloadState = com.skipflow.app.updater.resolveDownloadBannerState(
+                                current = downloadState,
+                                event = result,
+                                eventSession = session,
+                                activeSession = downloadSession,
+                            )
                             when (result) {
                                 is Updater.DownloadResult.Done -> {
                                     // 下载完成，自动拉起安装界面；清掉进度状态
                                     Updater.install(ctx, result.uri)
-                                    downloadState = null
                                 }
                                 is Updater.DownloadResult.Failed -> {
                                     toast(ctx, result.reason)
                                 }
-                                else -> Unit
+                                is Updater.DownloadResult.Cancelled,
+                                is Updater.DownloadResult.Progress -> Unit
                             }
                         }
                     }

@@ -94,9 +94,11 @@ class AutoPlayAccessibilityService : AccessibilityService() {
         DevLog.init(this)
         A11yState.connected = true
         A11yState.status = "已连接，监听中"
-        detector = DramaDetector(this)
-        // 看门狗：横屏静止广告/片尾可能一个无障碍事件都不发
-        detector?.startWatchdog()
+        detector?.release()
+        screenOn = isScreenInteractive()
+        registerScreenReceiver()
+        // 看门狗：横屏静止广告/片尾可能一个无障碍事件都不发；息屏时不启动
+        detector = DramaDetector(this).also { it.onScreenStateChanged(screenOn) }
         // 前台服务保活：没有前台服务时 App 在后台会被 MIUI/HyperOS 挂起
         try {
             KeepAliveService.start(this)
@@ -108,21 +110,85 @@ class AutoPlayAccessibilityService : AccessibilityService() {
         // 只做一次初始同步不够（可能读到桌面），这里起一个 2 秒轮询兜底，
         // noteForeground 内部会去重，包名没变不会反复显隐。
         handler.removeCallbacks(syncTicker)
-        handler.postDelayed(syncTicker, 800L)
+        if (screenOn) handler.postDelayed(syncTicker, 800L)
     }
 
     private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
+    /** 屏幕是否亮着；由亮/灭屏广播维护，仅主线程读写。 */
+    private var screenOn = true
+    private var screenReceiverRegistered = false
+
+    /**
+     * 亮/灭屏广播：息屏时停掉看门狗与前台同步轮询，亮屏时恢复。
+     *
+     * 这两个循环原来全天候跑：息屏、锁屏时每 2–3 秒仍要做跨进程取窗口/根节点，
+     * 而这时根本不可能有要跳的广告。广告/片尾检测只在亮屏时才有意义。
+     */
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+            val on = when (intent?.action) {
+                android.content.Intent.ACTION_SCREEN_ON -> true
+                android.content.Intent.ACTION_SCREEN_OFF -> false
+                else -> return
+            }
+            if (on == screenOn) return
+            screenOn = on
+            detector?.onScreenStateChanged(on)
+            handler.removeCallbacks(syncTicker)
+            if (on) handler.postDelayed(syncTicker, 800L)
+        }
+    }
+
+    private fun isScreenInteractive(): Boolean = runCatching {
+        (getSystemService(POWER_SERVICE) as android.os.PowerManager).isInteractive
+    }.getOrDefault(true)
+
+    private fun registerScreenReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_SCREEN_ON)
+            addAction(android.content.Intent.ACTION_SCREEN_OFF)
+        }
+        // 亮/灭屏是受保护的系统广播，NOT_EXPORTED 也能收到，且不会被其它 App 伪造。
+        screenReceiverRegistered = runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this, screenReceiver, filter,
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onFailure { Log.w(TAG, "注册亮灭屏广播失败: $it") }.isSuccess
+    }
+
+    private fun unregisterScreenReceiver() {
+        if (!screenReceiverRegistered) return
+        runCatching { unregisterReceiver(screenReceiver) }
+        screenReceiverRegistered = false
+    }
+
     /** 兜底轮询：把「当前真正在前台的包名」喂给前台追踪（悬浮日志靠它判显隐）。 */
     private val syncTicker = object : Runnable {
         override fun run() {
-            val pkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
-                ?: lastSeenPackage
-            // 球和菜单本身就是悬浮窗，抢到焦点时 rootInActiveWindow 会报成我们自己的包名；
-            // 轮询里必须忽略它，否则球一出现就把自己判成非目标 App，然后立刻收起 → 疯狂闪烁。
-            // 用户真的切到本 App 时由窗口切换事件负责隐藏，不靠这个轮询。
-            if (pkg != null && pkg != packageName) {
-                KeepAliveService.noteForeground(this@AutoPlayAccessibilityService, pkg)
+            // 息屏：停表且不续约，亮屏广播里重新拉起。
+            if (!screenOn) return
+            // 这个轮询只服务于悬浮日志的显隐；开发者日志没开时悬浮日志不会显示，
+            // 不必每 2 秒做一次 rootInActiveWindow 跨进程调用。窗口切换事件仍会实时
+            // 更新前台包名，之后打开开发者日志时最多 2 秒内也会被这里校正。
+            if (!DevLog.isEnabled()) {
+                handler.postDelayed(this, 2000L)
+                return
+            }
+            val root = runCatching { rootInActiveWindow }.getOrNull()
+            try {
+                val pkg = root?.packageName?.toString() ?: lastSeenPackage
+                // 球和菜单本身就是悬浮窗，抢到焦点时 rootInActiveWindow 会报成我们自己的包名；
+                // 轮询里必须忽略它，否则球一出现就把自己判成非目标 App，然后立刻收起 → 疯狂闪烁。
+                // 用户真的切到本 App 时由窗口切换事件负责隐藏，不靠这个轮询。
+                if (pkg != null && pkg != packageName) {
+                    KeepAliveService.noteForeground(this@AutoPlayAccessibilityService, pkg)
+                }
+            } finally {
+                // 轮询拿到的 root 句柄必须回收，否则每 2 秒泄漏一个节点句柄（Kimi优化方案 §3.3）。
+                runCatching { root?.recycle() }
             }
             handler.postDelayed(this, 2000L)
         }
@@ -158,13 +224,22 @@ class AutoPlayAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         DevLog.event("a11y", "无障碍服务已断开")
+        // 解绑后必须释放 detector：否则重新绑定时可能同时存在两个 detector 的看门狗回调，
+        // 造成重复扫描与重复动作（Kimi优化方案 §3.3）。重新绑定会走 onServiceConnected 重建。
+        handler.removeCallbacks(syncTicker)
+        unregisterScreenReceiver()
+        detector?.release()
+        detector = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(syncTicker)
+        unregisterScreenReceiver()
         detector?.release()
         detector = null
+        // 关闭无障碍后不再需要常驻前台服务，主动停止，避免残留通知（Kimi优化方案 §3.3）。
+        runCatching { KeepAliveService.stop(this) }
         // 只在"被销毁的正是当前实例"时才清状态：系统重新绑定时可能先建新实例再销毁旧实例，
         // 无条件清空会让 UI 一直停在"等待服务连接"。
         if (instance === this) {

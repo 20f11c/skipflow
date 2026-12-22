@@ -11,6 +11,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 /**
@@ -28,6 +29,8 @@ object Updater {
     private const val ASSET_NAME = "capture-debug.apk"
     private const val PREFS = "capture_updater"
     private const val KEY_LAST_CHECK = "last_check_ms"
+    /** Release API 响应远小于 1MB；限长读取防止异常响应吃内存（Kimi优化方案 B5）。 */
+    private const val MAX_CHECK_RESPONSE_BYTES = 1024 * 1024
 
     /** 两次自动检查的最短间隔；吸收切后台/旋转屏幕这类重复触发。 */
     private const val AUTO_CHECK_INTERVAL_MS = 10L * 60 * 1000
@@ -77,7 +80,7 @@ object Updater {
         conn.setRequestProperty("User-Agent", "skipflow-capture")
         conn.connectTimeout = 10_000
         conn.readTimeout = 10_000
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val body = readLimited(conn.inputStream)
         val root = JSONObject(body)
 
         val assets = root.optJSONArray("assets") ?: return null
@@ -100,6 +103,23 @@ object Updater {
         Release(versionName = name, versionCode = code, url = url)
     }.getOrNull()
 
+    /** 限长读取检查响应，超出上限抛异常，被 check 的 runCatching 吞成 null（检查失败）。 */
+    private fun readLimited(input: java.io.InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        input.use {
+            while (true) {
+                val n = it.read(buf)
+                if (n < 0) break
+                if (out.size() + n > MAX_CHECK_RESPONSE_BYTES) {
+                    throw java.io.IOException("检查响应超过 ${MAX_CHECK_RESPONSE_BYTES / 1024}KB")
+                }
+                out.write(buf, 0, n)
+            }
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
+    }
+
     private fun currentVersionCode(ctx: Context): Int = runCatching {
         val p = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) p.longVersionCode.toInt()
@@ -110,8 +130,9 @@ object Updater {
     }.getOrDefault(0)
 
     /** 应用内下载，进度实时回传。调用方需自行放到后台线程。 */
-    fun download(ctx: Context, url: String, onResult: (Result) -> Unit) {
+    fun download(ctx: Context, release: Release, onResult: (Result) -> Unit) {
         cancelled = false
+        val url = release.url
         val dir = File(ctx.applicationContext.filesDir, "updates").apply { mkdirs() }
         val capFile = File(dir, "capture-update.apk")
         val partFile = File(dir, "capture-update.apk.part")
@@ -169,11 +190,14 @@ object Updater {
                 runCatching { partFile.delete() }
                 return
             }
-            runCatching {
-                if (capFile.exists()) capFile.delete()
-                partFile.renameTo(capFile)
+            val identityError = verifyArchiveIdentity(ctx, partFile, release.versionCode)
+            if (identityError != null) {
+                onResult(Result.Failed(identityError))
+                runCatching { partFile.delete() }
+                return
             }
-            if (!capFile.exists()) {
+            if (!commitDownloadedApk(partFile, capFile)) {
+                runCatching { partFile.delete() }
                 onResult(Result.Failed("保存失败"))
                 return
             }
@@ -184,6 +208,66 @@ object Updater {
         } finally {
             runCatching { conn?.disconnect() }
         }
+    }
+
+    /**
+     * 校验下载包身份：包名、versionCode、签名指纹必须与当前采集器一致（Kimi优化方案 §3.2）。
+     * 返回 null 表示通过，否则返回失败原因。
+     */
+    private fun verifyArchiveIdentity(ctx: Context, file: File, expectedCode: Int): String? {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            android.content.pm.PackageManager.GET_SIGNATURES
+        }
+        val archiveInfo = try {
+            ctx.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
+        } catch (_: Throwable) {
+            return "无法解析安装包"
+        } ?: return "无法解析安装包"
+        if (archiveInfo.packageName != ctx.packageName) return "安装包包名不匹配"
+        @Suppress("DEPRECATION")
+        val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.longVersionCode.toInt()
+        } else {
+            archiveInfo.versionCode
+        }
+        if (archiveCode != expectedCode) return "安装包版本不匹配"
+        if (archiveCode <= currentVersionCode(ctx)) return "安装包不是更新版本"
+
+        val archiveCerts = signingCertDigests(archiveInfo)
+        val installedCerts = try {
+            @Suppress("DEPRECATION")
+            signingCertDigests(ctx.packageManager.getPackageInfo(ctx.packageName, flags))
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (archiveCerts.isEmpty()) return "安装包缺少签名"
+        if (installedCerts.isEmpty()) return "无法读取当前签名"
+        if (archiveCerts != installedCerts) return "安装包签名与当前版本不一致"
+        return null
+    }
+
+    private fun signingCertDigests(info: android.content.pm.PackageInfo): List<String> {
+        val digests = mutableListOf<String>()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners.orEmpty().forEach { sig ->
+                    MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                        .joinToString("") { "%02x".format(it) }.let { digests += it }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures?.forEach { sig ->
+                    MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                        .joinToString("") { "%02x".format(it) }.let { digests += it }
+                }
+            }
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        return digests.sorted()
     }
 
     private fun uriOf(ctx: Context, file: File): Uri =
@@ -209,4 +293,17 @@ object Updater {
         }
         ctx.startActivity(intent)
     }
+}
+
+/** Commit a verified download only when replacement and rename both succeed. */
+internal fun commitDownloadedApk(partFile: File, finalFile: File): Boolean {
+    if (!partFile.isFile) return false
+    val expectedLength = partFile.length()
+    if (expectedLength <= 0L) return false
+    if (finalFile.exists() && !finalFile.delete()) return false
+    if (!partFile.renameTo(finalFile)) return false
+
+    val committed = finalFile.isFile && finalFile.length() == expectedLength && !partFile.exists()
+    if (!committed) runCatching { finalFile.delete() }
+    return committed
 }

@@ -32,6 +32,7 @@ import com.skipflow.app.R
 import com.skipflow.app.rules.RulePackage
 import com.skipflow.app.rules.RuleSubscription
 import com.skipflow.app.ui.components.source.CompactSourceRow
+import com.skipflow.app.ui.components.source.isOfficialSource
 import com.skipflow.app.ui.kit.CircleIconButton
 import com.skipflow.app.ui.kit.Dot
 import com.skipflow.app.ui.kit.PrimaryButton
@@ -211,42 +212,49 @@ fun SubscribeScreen(
         if (others.isNotEmpty()) {
             when {
                 total <= 4 -> {
-                    V3SectionLabel(
-                        title = stringResource(R.string.subscribe_others),
-                        trailing = stringResource(R.string.subscribe_sources_count, others.size),
-                    )
-                    others.chunked(2).forEachIndexed { rowIndex, pair ->
-                        if (rowIndex > 0) Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            if (pair.size == 2) {
-                                pair.forEach { sub ->
-                                    SmallSourceTile(
-                                        sub = sub,
-                                        pkg = packages[sub.id],
-                                        states = switchStates[sub.id].orEmpty(),
-                                        pendingVersion = pendingUpdates[sub.id],
-                                        onOpen = { onOpen(sub) },
-                                        onToggle = { onToggle(sub, it) },
-                                        onUpdate = { onUpdate(sub) },
-                                        modifier = Modifier.weight(1f).height(158.dp),
-                                    )
-                                }
-                            } else {
-                                // 奇数个时最后一个铺满整行，用常驻行样式，避免右侧留半截空位。
-                                val sub = pair.first()
-                                V3Card(modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp)) {
-                                    CompactSourceRow(
-                                        sub = sub,
-                                        pkg = packages[sub.id],
-                                        pendingVersion = pendingUpdates[sub.id],
-                                        onOpen = { onOpen(sub) },
-                                        onToggle = { onToggle(sub, it) },
-                                        onRetry = { onRetry(sub) },
-                                        onUpdate = { onUpdate(sub) },
-                                    )
+                    val otherOfficial = others.filter { isOfficialSource(it) }
+                    val thirdParty = others.filterNot { isOfficialSource(it) }
+                    listOf(
+                        stringResource(R.string.source_official) to otherOfficial,
+                        stringResource(R.string.subscribe_others) to thirdParty,
+                    ).filter { (_, items) -> items.isNotEmpty() }.forEach { (sectionTitle, items) ->
+                        V3SectionLabel(
+                            title = sectionTitle,
+                            trailing = stringResource(R.string.subscribe_sources_count, items.size),
+                        )
+                        items.chunked(2).forEachIndexed { rowIndex, pair ->
+                            if (rowIndex > 0) Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (pair.size == 2) {
+                                    pair.forEach { sub ->
+                                        SmallSourceTile(
+                                            sub = sub,
+                                            pkg = packages[sub.id],
+                                            states = switchStates[sub.id].orEmpty(),
+                                            pendingVersion = pendingUpdates[sub.id],
+                                            onOpen = { onOpen(sub) },
+                                            onToggle = { onToggle(sub, it) },
+                                            onUpdate = { onUpdate(sub) },
+                                            modifier = Modifier.weight(1f).heightIn(min = 158.dp),
+                                        )
+                                    }
+                                } else {
+                                    // 奇数个时最后一个铺满整行，用常驻行样式，避免右侧留半截空位。
+                                    val sub = pair.first()
+                                    V3Card(modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp)) {
+                                        CompactSourceRow(
+                                            sub = sub,
+                                            pkg = packages[sub.id],
+                                            pendingVersion = pendingUpdates[sub.id],
+                                            onOpen = { onOpen(sub) },
+                                            onToggle = { onToggle(sub, it) },
+                                            onRetry = { onRetry(sub) },
+                                            onUpdate = { onUpdate(sub) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -277,12 +285,7 @@ fun SubscribeScreen(
             }
         }
 
-        if (total <= 8) {
-            Spacer(Modifier.height(16.dp))
-            DashedAddButton(onClick = onAdd)
-        }
-
-        // 更新记录
+        // 更新记录（添加入口统一保留在右上角 +，避免与页中虚线按钮重复）
         val records = subscriptions
             .filter { it.lastCheckedAt > 0L }
             .sortedByDescending { it.lastCheckedAt }

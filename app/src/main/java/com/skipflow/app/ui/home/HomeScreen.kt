@@ -1,13 +1,19 @@
 package com.skipflow.app.ui.home
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -18,16 +24,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,17 +39,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skipflow.app.R
 import com.skipflow.app.ui.components.rememberAppIcon
+import com.skipflow.app.ui.components.StatusGlyph
+import com.skipflow.app.ui.components.StatusGlyphState
 import com.skipflow.app.ui.kit.BrandMark
 import com.skipflow.app.ui.kit.Chevron
 import com.skipflow.app.ui.kit.CircleIconButton
@@ -83,7 +91,7 @@ data class StatItem(
 @Composable
 fun HomeScreen(
     running: Boolean,
-    headline: String,
+    status: StatusGlyphState,
     subtitle: String,
     permissions: List<PermissionRow>,
     stats: List<StatItem>,
@@ -94,17 +102,23 @@ fun HomeScreen(
     ruleSummary: String,
     ruleStatus: String,
     recentActivity: List<String>,
-    actionLabel: String?,
     onOpenSources: () -> Unit,
     onOpenLog: () -> Unit,
-    onAction: () -> Unit,
     onStatusClick: () -> Unit,
     bottomInset: Dp,
+    // 可选主操作覆盖：例如「无障碍已连接但没有启用的规则源」时需要指向规则源而不是无障碍设置。
+    statusActionLabel: String? = null,
+    onStatusAction: (() -> Unit)? = null,
+    // 「权限」卡的无障碍就绪状态独立于整体自动化状态：没有启用规则源时自动化暂停，但无障碍本身可能已连接。
+    a11yConnected: Boolean = running,
 ) {
     val p = LocalPalette.current
-    val primary = when {
-        actionLabel != null -> onAction
-        else -> onStatusClick
+    val paused = status == StatusGlyphState.Paused
+    val heroAction = onStatusAction ?: if (paused) onStatusClick else null
+    val heroActionLabel = when {
+        onStatusAction != null -> statusActionLabel ?: stringResource(R.string.home_cd_start)
+        paused -> stringResource(R.string.home_cd_start)
+        else -> null
     }
 
     V3Container(bottomInset = bottomInset) {
@@ -129,91 +143,98 @@ fun HomeScreen(
         }
         Spacer(Modifier.height(14.dp))
 
-        // Bento 第二行：状态主卡 + 右列两张读数卡
-        Row(
-            modifier = Modifier.fillMaxWidth().height(206.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            HeroCard(
-                running = running,
-                headline = headline,
-                subtitle = subtitle,
-                actionLabel = actionLabel,
-                onClick = primary,
-                modifier = Modifier.weight(1.62f).fillMaxHeight(),
-            )
-            Column(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                V3Card(modifier = Modifier.weight(1f)) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            stringResource(R.string.home_today_skipped),
-                            style = AppType.caption,
-                            color = p.inkMuted,
-                        )
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = totalToday.toString(),
-                                style = AppType.display.copy(fontSize = 27.sp, lineHeight = 30.sp),
-                                color = p.ink,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = stringResource(R.string.home_times_suffix),
-                                style = AppType.caption,
-                                color = p.inkMuted,
-                                modifier = Modifier.padding(bottom = 3.dp),
-                            )
-                        }
-                    }
-                }
-                V3Card(
-                    modifier = Modifier.weight(1f),
-                    background = p.tintSoft,
-                    borderColor = p.tint.copy(alpha = 0.20f),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            stringResource(R.string.home_avg_response),
-                            style = AppType.caption,
-                            color = p.inkSoft,
-                        )
-                        Text(
-                            text = avgLatencyText,
-                            style = AppType.title.copy(fontSize = 20.sp, lineHeight = 24.sp),
-                            color = p.tintText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
+        // 窄屏（约 340dp 以下）或系统大字体时，并排 Bento 改为纵向堆叠，避免固定高度截断。
+        val configuration = LocalConfiguration.current
+        val compact = configuration.screenWidthDp < 340 || configuration.fontScale >= 1.3f
 
-        // Bento 第三行：趋势 + 权限
-        Row(
-            modifier = Modifier.fillMaxWidth().height(130.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        if (compact) {
+            HeroCard(
+                status = status,
+                subtitle = subtitle,
+                onAction = heroAction,
+                actionLabel = heroActionLabel,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 168.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 92.dp)
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TodayCard(
+                    totalToday = totalToday,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                AvgCard(
+                    avgLatencyText = avgLatencyText,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             TrendCard(
                 counts = weeklyCounts,
-                modifier = Modifier.weight(1.62f).fillMaxHeight(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 128.dp),
             )
+            Spacer(Modifier.height(10.dp))
             PermissionCard(
                 permissions = permissions,
-                running = running,
+                a11yReady = a11yConnected,
                 onStatusClick = onStatusClick,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
             )
+        } else {
+            // Bento 第二行：状态主卡 + 右列两张读数卡
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 206.dp)
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HeroCard(
+                    status = status,
+                    subtitle = subtitle,
+                    onAction = heroAction,
+                    actionLabel = heroActionLabel,
+                    modifier = Modifier.weight(1.62f).fillMaxHeight(),
+                )
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TodayCard(
+                        totalToday = totalToday,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                    AvgCard(
+                        avgLatencyText = avgLatencyText,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // Bento 第三行：趋势 + 权限
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 130.dp)
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TrendCard(
+                    counts = weeklyCounts,
+                    modifier = Modifier.weight(1.62f).fillMaxHeight(),
+                )
+                PermissionCard(
+                    permissions = permissions,
+                    a11yReady = a11yConnected,
+                    onStatusClick = onStatusClick,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
         }
 
         // 我的应用
@@ -236,7 +257,9 @@ fun HomeScreen(
                 }
             }
         } else {
-            stats.take(4).chunked(2).forEachIndexed { rowIndex, pair ->
+            // 窄屏/大字体下应用磁贴改为单列，避免应用名与「今日 N 次」被截断。
+            val columns = if (compact) 1 else 2
+            stats.take(4).chunked(columns).forEachIndexed { rowIndex, pair ->
                 if (rowIndex > 0) Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -247,10 +270,14 @@ fun HomeScreen(
                             item = item,
                             running = running,
                             onClick = onOpenSources,
-                            modifier = Modifier.weight(1f).heightIn(min = 124.dp),
+                            modifier = if (columns == 1) {
+                                Modifier.fillMaxWidth().heightIn(min = 124.dp)
+                            } else {
+                                Modifier.weight(1f).heightIn(min = 124.dp)
+                            },
                         )
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    if (columns > 1 && pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -295,7 +322,7 @@ fun HomeScreen(
                             text = line,
                             style = AppType.note,
                             color = p.ink,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -313,32 +340,142 @@ fun HomeScreen(
 }
 
 @Composable
+private fun TodayCard(totalToday: Int, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    V3Card(modifier = modifier) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                stringResource(R.string.home_today_skipped),
+                style = AppType.caption,
+                color = p.inkMuted,
+            )
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = totalToday.toString(),
+                    style = AppType.display.copy(fontSize = 27.sp, lineHeight = 30.sp),
+                    color = p.ink,
+                    maxLines = 1,
+                )
+                Text(
+                    text = stringResource(R.string.home_times_suffix),
+                    style = AppType.caption,
+                    color = p.inkMuted,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AvgCard(avgLatencyText: String, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    V3Card(
+        modifier = modifier,
+        background = p.tintSoft,
+        borderColor = p.tint.copy(alpha = 0.20f),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                stringResource(R.string.home_avg_response),
+                style = AppType.caption,
+                color = p.inkSoft,
+            )
+            Text(
+                text = avgLatencyText,
+                style = AppType.title.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                color = p.tintText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun HeroCard(
-    running: Boolean,
-    headline: String,
+    status: StatusGlyphState,
     subtitle: String,
+    onAction: (() -> Unit)?,
     actionLabel: String?,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
-    val actionIcon = if (running && actionLabel == null) Icons.Filled.Pause else Icons.Filled.PlayArrow
-    val statusNote = when {
-        actionLabel != null -> actionLabel
-        running -> stringResource(R.string.home_guard_idle)
-        else -> stringResource(R.string.home_guard_start)
+    val title = stringResource(
+        when (status) {
+            StatusGlyphState.Running -> R.string.home_status_running
+            StatusGlyphState.Paused -> R.string.home_status_paused
+            StatusGlyphState.Blocked -> R.string.state_cannot_run
+        },
+    )
+    // Blocked 表示目标应用未安装；副标题不能继续显示「无障碍已连接 · N 个规则生效中」。
+    val displaySubtitle = if (status == StatusGlyphState.Blocked) {
+        stringResource(R.string.state_no_target)
+    } else {
+        subtitle
     }
+    val glowTransition = rememberInfiniteTransition(label = "heroGlow")
+    val glow by glowTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "heroGlowAmount",
+    )
     val shape = AppShape.hero
     Box(
         modifier = modifier
             .clip(shape)
             .background(
                 Brush.linearGradient(p.hero.colors),
+            )
+            .then(
+                if (onAction != null) {
+                    Modifier.clickable(role = Role.Button, onClick = onAction)
+                } else {
+                    Modifier
+                },
             ),
+        contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
+            val center = Offset(w * 0.5f, h * 0.5f)
+            if (status == StatusGlyphState.Running) {
+                val radius = w * 0.44f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            p.brandGradientEnd.copy(alpha = 0.10f + 0.09f * glow),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+            } else if (status == StatusGlyphState.Blocked) {
+                val radius = w * 0.42f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(p.warn.copy(alpha = 0.10f), Color.Transparent),
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+            }
             drawCircle(
                 color = Color.White.copy(alpha = 0.055f),
                 radius = w * 0.46f,
@@ -351,101 +488,52 @@ private fun HeroCard(
             )
         }
         Column(
-            modifier = Modifier.matchParentSize().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.home_kicker),
-                    style = AppType.caption.copy(fontSize = 9.sp, letterSpacing = 1.sp),
-                    color = Color.White.copy(alpha = 0.55f),
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
+            Text(
+                text = title,
+                style = AppType.heading.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                color = Color.White.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(4.dp))
+            StatusGlyph(
+                state = status,
+                width = 108.dp,
+                height = 52.dp,
+                contentDescription = null,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = displaySubtitle,
+                style = AppType.caption,
+                color = Color.White.copy(alpha = 0.78f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            if (onAction != null && actionLabel != null) {
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Dot(
-                        color = if (running) p.brandGradientEnd else Color.White.copy(alpha = 0.5f),
-                        size = 6.dp,
-                    )
-                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = if (running) {
-                            stringResource(R.string.home_status_running)
-                        } else {
-                            stringResource(R.string.home_status_paused)
-                        },
+                        text = actionLabel,
                         style = AppType.caption.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
+                        maxLines = 1,
                     )
+                    Spacer(Modifier.width(2.dp))
+                    Chevron(color = Color.White, size = 9.dp)
                 }
-            }
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                        .clickable(role = Role.Button, onClick = onClick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = actionIcon,
-                        contentDescription = actionLabel ?: if (running) {
-                            stringResource(R.string.home_cd_pause)
-                        } else {
-                            stringResource(R.string.home_cd_start)
-                        },
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = headline,
-                        style = AppType.title.copy(
-                            fontSize = 21.sp,
-                            lineHeight = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = subtitle,
-                        style = AppType.caption.copy(fontSize = 11.sp, lineHeight = 15.sp),
-                        color = Color.White.copy(alpha = 0.72f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Dot(
-                    color = if (running) p.brandGradientEnd else Color.White.copy(alpha = 0.45f),
-                    size = 6.dp,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = statusNote,
-                    style = AppType.caption.copy(fontSize = 11.sp),
-                    color = Color.White.copy(alpha = 0.68f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -473,31 +561,24 @@ private fun TrendCard(counts: List<Int>, modifier: Modifier = Modifier) {
                     color = p.inkMuted,
                 )
             }
+            Spacer(Modifier.height(8.dp))
             Spacer(Modifier.weight(1f))
             Row(
-                modifier = Modifier.fillMaxWidth().height(70.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 data.forEachIndexed { index, count ->
                     val today = index == data.lastIndex
                     Column(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.Bottom,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(
-                            text = if (count < 10_000) "$count" else "1万+",
-                            style = AppType.caption.copy(fontSize = 9.sp, lineHeight = 11.sp),
-                            color = if (today) p.tintText else p.inkMuted,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Spacer(Modifier.height(2.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height((3 + count * 34f / max).dp)
+                                .height((4 + count * 32f / max).dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(
                                     p.tint.copy(
@@ -505,11 +586,13 @@ private fun TrendCard(counts: List<Int>, modifier: Modifier = Modifier) {
                                     ),
                                 ),
                         )
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = labels.getOrElse(index) { "" },
-                            style = AppType.caption.copy(fontSize = 10.sp, lineHeight = 11.sp),
+                            style = AppType.caption.copy(fontSize = 12.sp, lineHeight = 14.sp),
                             color = if (today) p.inkSoft else p.inkMuted,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -530,13 +613,13 @@ private fun weekdayLabels(count: Int, names: Array<String>): List<String> {
 @Composable
 private fun PermissionCard(
     permissions: List<PermissionRow>,
-    running: Boolean,
+    a11yReady: Boolean,
     onStatusClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
     val total = permissions.size + 1
-    val ready = permissions.count { it.ok } + if (running) 1 else 0
+    val ready = permissions.count { it.ok } + if (a11yReady) 1 else 0
     val allOk = ready >= total
     val tone = if (allOk) p.success else p.warn
     val bg = if (allOk) p.successSoft else p.warnSoft
@@ -643,7 +726,7 @@ private fun AppTile(
                     },
                     style = AppType.caption,
                     color = p.inkMuted,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

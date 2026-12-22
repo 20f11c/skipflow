@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "抖音",
   "package": "com.ss.android.ugc.aweme",
-  "version": "2026.12.19.2",
+  "version": "2026.12.22.2",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "switches": [
@@ -160,11 +160,11 @@
     },
     {
       "id": "dy-live-card",
-      "note": "直播推荐卡",
+      "note": "直播推荐卡（排除作者头像「账号名+直播中」文案）",
       "type": "pageText",
       "anchor": {
         "regex": [
-          "直播中"
+          "(^|\\s)直播中"
         ],
         "excludeState": "editable",
         "require": [
@@ -204,6 +204,62 @@
       "cooldownMs": 3000,
       "skipGuardrails": true,
       "switch": "live",
+      "minAppVersion": "1.0.0",
+      "markAsAd": true
+    },
+    {
+      "id": "dy-live-card-button",
+      "note": "直播推荐卡按钮(账号名+直播中连写)，旧 (^|\\s)直播中 正则抓不到这种形态；5t0 历史 10/10 均为直播卡",
+      "type": "viewId",
+      "anchor": {
+        "any": [
+          "5t0"
+        ],
+        "excludeState": "editable",
+        "require": [
+          "首页",
+          "朋友"
+        ],
+        "minNodes": 130,
+        "minPageTextLen": 200
+      },
+      "action": "swipeUp",
+      "confirmMs": 500,
+      "cooldownMs": 3000,
+      "skipGuardrails": true,
+      "switch": "live",
+      "minAppVersion": "1.0.0",
+      "markAsAd": true
+    },
+    {
+      "id": "dy-promo-coupon",
+      "note": "促销带货卡(消费券/已降价/凑满减/满N减N/大额券角标)，抗逐字拆节点形态；历史10/10命中均为广告，零误伤",
+      "type": "pageText",
+      "anchor": {
+        "regex": [
+          "已降价\\s*\\d",
+          "凑满\\s*\\d+\\s*减\\s*\\d",
+          "共\\s*\\d+\\s*元",
+          "消费券",
+          "送\\s*\\d+\\s*张",
+          "\\d{3,}元",
+          "满\\s*\\d+\\s*可?减\\s*\\d",
+          "去凑单",
+          "券后价"
+        ],
+        "excludeState": "editable",
+        "require": [
+          "首页",
+          "朋友"
+        ],
+        "minNodes": 130,
+        "minPageTextLen": 200
+      },
+      "action": "swipeUp",
+      "confirmMs": 400,
+      "cooldownMs": 2500,
+      "skipGuardrails": true,
+      "switch": "ecommerce",
       "minAppVersion": "1.0.0",
       "markAsAd": true
     }

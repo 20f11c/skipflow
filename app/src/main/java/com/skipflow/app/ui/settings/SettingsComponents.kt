@@ -118,7 +118,7 @@ internal fun BentoActionTile(
             text = caption,
             style = AppType.caption,
             color = subColor,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

@@ -11,9 +11,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -28,9 +28,13 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" --install "platforms;android-36" "platform-tools" "build-tools;36.1.0" >/dev/null
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.9.4'
+
+      # 采集器共用的 core 规则逻辑必须先过测试（护栏、签名、确认状态等）。
+      - name: Run core rule tests
+        run: gradle :core:rules:test --no-daemon --stacktrace
 
       - name: Decode capture keystore
         run: |
@@ -52,10 +56,12 @@ jobs:
 
       - name: Verify capture signing certificate
         run: |
+          set -euo pipefail
           BT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" verify --print-certs capture/build/outputs/apk/debug/*.apk | head -12
+          # 不用 `| head`，避免吞掉验证失败退出码（方案 D2）。
+          "$BT/apksigner" verify --print-certs capture/build/outputs/apk/debug/*.apk
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: capture-debug
           path: capture/build/outputs/apk/debug/*.apk

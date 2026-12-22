@@ -13,6 +13,9 @@ import java.util.IdentityHashMap
  */
 internal object AccessibilityTreeReader {
     const val MAX_SCAN_NODES = 400
+    /** 单节点文本上限、整页文本上限：防止长文本页在扫描热路径 GC 抖动（Kimi优化方案 B5）。 */
+    private const val MAX_NODE_TEXT_CHARS = 256
+    private const val MAX_PAGE_TEXT_CHARS = 8192
 
     private val NON_TARGET_PACKAGES = setOf(
         "com.skipflow.app",
@@ -114,6 +117,7 @@ internal object AccessibilityTreeReader {
             return ScanResult(resolvedPkg, resultFrame, ScanSkip.UNSUPPORTED)
         }
 
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
         for (win in windows) {
             if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION &&
                 win.type != AccessibilityWindowInfo.TYPE_SYSTEM
@@ -126,7 +130,7 @@ internal object AccessibilityTreeReader {
                 continue
             }
             val before = out.size
-            collectNodes(root, out, shouldStop, onNode, pageText)
+            collectNodes(root, out, shouldStop, onNode, pageText, stack)
             if (!containsIdentity(out, before, root)) recycleQuietly(root)
         }
         recyclePrefetched(prefetched, null)
@@ -136,7 +140,7 @@ internal object AccessibilityTreeReader {
             fallbackRoot = null
             if (root != null) {
                 val before = out.size
-                collectNodes(root, out, shouldStop, onNode, pageText)
+                collectNodes(root, out, shouldStop, onNode, pageText, stack)
                 if (!containsIdentity(out, before, root)) recycleQuietly(root)
             }
         }
@@ -224,6 +228,7 @@ internal object AccessibilityTreeReader {
         onNode: (AccessibilityNodeInfo) -> Unit = {},
         pageText: StringBuilder? = null,
     ) {
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
         for (win in windows) {
             if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION &&
                 win.type != AccessibilityWindowInfo.TYPE_SYSTEM
@@ -236,7 +241,7 @@ internal object AccessibilityTreeReader {
                 continue
             }
             val before = out.size
-            collectNodes(root, out, shouldStop, onNode, pageText)
+            collectNodes(root, out, shouldStop, onNode, pageText, stack)
             // 根节点通常没有文案、不会被加进 out，需要单独回收。
             // 原来用 out.none { it === root } 判断 —— 那是每处理一个窗口
             // 就把整个节点列表线性扫一遍（150 个节点 × N 个窗口）。
@@ -247,7 +252,7 @@ internal object AccessibilityTreeReader {
             val root = try { service.rootInActiveWindow } catch (_: Throwable) { null }
             if (root != null) {
                 val before = out.size
-                collectNodes(root, out, shouldStop, onNode, pageText)
+                collectNodes(root, out, shouldStop, onNode, pageText, stack)
                 if (!containsIdentity(out, before, root)) recycleQuietly(root)
             }
         }
@@ -259,8 +264,9 @@ internal object AccessibilityTreeReader {
         shouldStop: () -> Boolean,
         onNode: (AccessibilityNodeInfo) -> Unit,
         pageText: StringBuilder?,
+        stack: ArrayDeque<AccessibilityNodeInfo>,
     ) {
-        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.clear()
         stack.add(root)
         var visited = 0
         while (stack.isNotEmpty()) {
@@ -287,13 +293,13 @@ internal object AccessibilityTreeReader {
             val keep = !text.isNullOrEmpty() ||
                 !desc.isNullOrEmpty() ||
                 !node.viewIdResourceName.isNullOrEmpty() ||
-                node.className?.toString()?.contains(DramaRules.AD_RENDER_VIEW_CLASS) == true
+                node.className?.contains(DramaRules.AD_RENDER_VIEW_CLASS) == true
             if (keep) {
                 out.add(node)
                 onNode(node)
                 if (pageText != null) {
-                    if (text != null) pageText.append(text).append(' ')
-                    if (desc != null) pageText.append(desc).append(' ')
+                    appendCapped(pageText, text)
+                    appendCapped(pageText, desc)
                 }
             }
             for (i in 0 until node.childCount) {
@@ -303,6 +309,17 @@ internal object AccessibilityTreeReader {
             // root 的回收由外层统一做，避免重复 recycle。
             if (!keep && node !== root) recycleQuietly(node)
         }
+    }
+
+    /**
+     * 限长追加整页文本：单节点截断到 [MAX_NODE_TEXT_CHARS]，总量不超过 [MAX_PAGE_TEXT_CHARS]。
+     * 上限远大于现有规则的所有 pageTextLen 阈值（最大 minPageTextLen=200）与正则输入上限（4096）。
+     */
+    private fun appendCapped(pageText: StringBuilder, value: CharSequence?) {
+        if (value.isNullOrEmpty() || pageText.length >= MAX_PAGE_TEXT_CHARS) return
+        val room = MAX_PAGE_TEXT_CHARS - pageText.length
+        val take = minOf(value.length, MAX_NODE_TEXT_CHARS, room)
+        if (take > 0) pageText.append(value, 0, take).append(' ')
     }
 
     /** 从 [from] 开始按引用查找，避免每次都扫整个列表。 */

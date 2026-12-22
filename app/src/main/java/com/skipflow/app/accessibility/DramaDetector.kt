@@ -5,6 +5,7 @@ package com.skipflow.app.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -41,6 +42,14 @@ class DramaDetector(private val service: AccessibilityService) {
         private const val WATCHDOG_MIN_IDLE_MS = 2_500L
 
         /**
+         * 前台是「没有规则的其它 App」时，看门狗每隔几轮才扫一次（3s × 5 ≈ 15s）。
+         *
+         * 不能完全停：分屏、其它 App 的透明 Activity 叠在目标 App 上等场景，
+         * 切回目标 App 时不一定有窗口切换事件，需要一个低频兜底保证最终能恢复。
+         */
+        private const val WATCHDOG_OFF_TARGET_EVERY = 5
+
+        /**
          * 内容变化事件的最小扫描间隔。
          *
          * 红果首页有轮播/动画，TYPE_WINDOW_CONTENT_CHANGED 能密集到每 50ms 一条。
@@ -66,6 +75,10 @@ class DramaDetector(private val service: AccessibilityService) {
 
         /** 稀疏树广告确认时长 */
         private const val SPARSE_AD_CONFIRM_MS = 800L
+
+        /** 信息流当前帖锚点（id=title、@ 开头）的主视区 y 范围，相对屏高。 */
+        private const val FEED_ANCHOR_START_FRAC = 0.6f
+        private const val FEED_ANCHOR_END_FRAC = 1.05f
 
         /** 横屏橙色按钮检测相关 */
         private const val ORANGE_RECT_SPAN_FRAC = 0.80f
@@ -102,6 +115,19 @@ class DramaDetector(private val service: AccessibilityService) {
         
         @Volatile
         var isDragging = false
+
+        /**
+         * 最早到期优先：返回新的重扫到期时刻。
+         * [existingDue] = 现有待执行到期（0 表示无），[now] 当前时刻，[delay] 新请求延迟。
+         * 若现有到期更早（或相等），返回 [existingDue]（保持不变）；否则返回 now+delay。
+         * 纯函数，便于单测（Kimi优化方案 阶段C）。
+         */
+        fun nextRetryDue(existingDue: Long, now: Long, delay: Long): Long {
+            val due = now + delay.coerceAtLeast(1L)
+            // 仅在现有到期尚未过期且更早（或相等）时保留它；
+            // 已过期（<= now）的到期视为无效，允许被新请求替换（Kimi优化方案 阶段C）。
+            return if (existingDue > now && existingDue <= due) existingDue else due
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -109,7 +135,12 @@ class DramaDetector(private val service: AccessibilityService) {
     private val contentScanRunnable = Runnable {
         pendingContentScanAt = 0L
         if (isEnabled()) {
-            detectAndAct(isWindowStateChange = false)
+            // 与看门狗一致：任何异常都不能穿透到主线程把整个无障碍服务杀掉（Kimi优化方案 §3.3）。
+            try {
+                detectAndAct(isWindowStateChange = false)
+            } catch (t: Throwable) {
+                Log.w(TAG, "内容扫描异常: $t")
+            }
         }
     }
     
@@ -123,6 +154,15 @@ class DramaDetector(private val service: AccessibilityService) {
 
     // 广告上滑链
     private val adSwipeChain = AdSwipeChain()
+
+    /**
+     * 信息流「当前帖刚切换」检测：新帖上屏瞬间跳过规则 confirmMs，
+     * 只是加速手段，冷却/护栏/限流一律保留。无 @title 锚点的 App 天然不触发。
+     */
+    private val feedSwitchTracker = FeedPostSwitchTracker(
+        clock = { SystemClock.uptimeMillis() },
+    )
+    private val anchorRect = Rect()
     private var lastCooldownNoticeAt = 0L
     private var lastReportLogAt = 0L
     private var lastConfirmLogAt = 0L
@@ -145,32 +185,60 @@ class DramaDetector(private val service: AccessibilityService) {
     private var landscapePollLeft = LANDSCAPE_POLL_MAX
     private var nextLandscapePollAt = 0L
     private var lastDetectAt = 0L
+
+    /** 最近一次实际扫描的结果分类；看门狗据此决定是否降频。仅主线程读写。 */
+    private var lastScanSkip = AccessibilityTreeReader.ScanSkip.NONE
+    private var offTargetWatchdogTicks = 0
+
+    /** 屏幕是否亮着；息屏时看门狗停表，由服务的亮/灭屏广播驱动。仅主线程读写。 */
+    private var screenInteractive = true
+
     /** 上次打印过的页面文本，只在变化时打日志 */
     private var lastLoggedPageText = ""
     
     // 延迟重扫
-    private var retryPending = false
+    /** 下一次重扫的到期时刻（uptimeMillis）；0 = 无待执行。用于「最早到期优先」。 */
+    private var pendingRetryDueAt = 0L
     private val retryRunnable = Runnable {
-        retryPending = false
+        pendingRetryDueAt = 0L
         if (isEnabled()) {
-            detectAndAct(isWindowStateChange = false)
+            try {
+                detectAndAct(isWindowStateChange = false)
+            } catch (t: Throwable) {
+                Log.w(TAG, "重扫异常: $t")
+            }
         }
     }
     
     /** 用户滑动暂停到期后立刻恢复扫描，不等看门狗。 */
     private val resumeRunnable = Runnable {
         if (isEnabled() && !isDragging && !isUserScrollPaused()) {
-            detectAndAct(isWindowStateChange = false)
+            try {
+                detectAndAct(isWindowStateChange = false)
+            } catch (t: Throwable) {
+                Log.w(TAG, "恢复扫描异常: $t")
+            }
         }
     }
 
     // 看门狗
     private val watchdogRunnable = object : Runnable {
         override fun run() {
+            // 息屏：停表且不续约，亮屏时由 onScreenStateChanged(true) 重新拉起。
+            if (!screenInteractive) return
             try {
                 if (isEnabled() && !isDragging) {
                     val now = SystemClock.uptimeMillis()
-                    if (now - lastDetectAt >= WATCHDOG_MIN_IDLE_MS) {
+                    // 上次扫描确认前台是「没有规则的其它 App」（桌面、微信……）：
+                    // 降频为低频兜底，不再每 3 秒做一次窗口枚举 + 取根节点。
+                    val due = if (lastScanSkip == AccessibilityTreeReader.ScanSkip.UNSUPPORTED) {
+                        ++offTargetWatchdogTicks >= WATCHDOG_OFF_TARGET_EVERY
+                    } else {
+                        offTargetWatchdogTicks = 0
+                        true
+                    }
+                    if (due && now - lastDetectAt >= WATCHDOG_MIN_IDLE_MS) {
+                        offTargetWatchdogTicks = 0
                         detectAndAct(isWindowStateChange = false)
                     }
                 }
@@ -195,6 +263,16 @@ class DramaDetector(private val service: AccessibilityService) {
         if (!isEnabled()) return
         
         val type = event.eventType
+
+        // 非目标 App 的内容变化 / 滚动事件直接丢弃：只读事件自带的包名，不走任何 IPC。
+        // 服务配置没有限定 packageNames（适配哪些 App 由规则包动态决定），所以所有 App
+        // 的事件都会进来；不在这里拦，用户在微信、浏览器里时也会每 350ms 做一次
+        // 窗口枚举 + 取根节点，取到包名才发现不支持。自己的悬浮日志刷新也会触发扫描。
+        // 窗口切换事件不拦：它负责重置状态、刷新前台包名，且频率很低。
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val evPkg = event.packageName?.toString()
+            if (evPkg != null && !isPackageSupported(evPkg)) return
+        }
 
         // 用户手动滑动：暂停自动操作，把主动权交还给他。
         // 场景：用户往回滑去看广告后面那点内容，广告还在屏幕上，
@@ -239,12 +317,36 @@ class DramaDetector(private val service: AccessibilityService) {
             return
         }
 
-        detectAndAct(isWindowStateChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+        // 事件入口的异常也必须被兜住：这是无障碍服务最常见的调用路径，
+        // 任何一次未捕获异常都会杀掉同进程的 UI（Kimi优化方案 §3.3）。
+        try {
+            detectAndAct(isWindowStateChange = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+        } catch (t: Throwable) {
+            Log.w(TAG, "事件扫描异常: $t")
+        }
     }
 
     fun startWatchdog() {
         handler.removeCallbacks(watchdogRunnable)
+        if (!screenInteractive) return
         handler.postDelayed(watchdogRunnable, WATCHDOG_MS)
+    }
+
+    /**
+     * 亮/灭屏切换（主线程调用）。息屏时停掉看门狗，亮屏时恢复。
+     *
+     * 亮屏后按全速恢复：解锁后前台可能直接就是目标 App，而解锁不一定
+     * 发出目标 App 的窗口切换事件，不能沿用息屏前「在其它 App」的降频状态。
+     */
+    fun onScreenStateChanged(interactive: Boolean) {
+        screenInteractive = interactive
+        if (interactive) {
+            lastScanSkip = AccessibilityTreeReader.ScanSkip.NONE
+            offTargetWatchdogTicks = 0
+            startWatchdog()
+        } else {
+            handler.removeCallbacks(watchdogRunnable)
+        }
     }
 
     /** 服务销毁时调用：清理所有回调并关闭探测执行器。 */
@@ -254,7 +356,7 @@ class DramaDetector(private val service: AccessibilityService) {
         handler.removeCallbacks(watchdogRunnable)
         handler.removeCallbacks(contentScanRunnable)
         pendingContentScanAt = 0L
-        retryPending = false
+        pendingRetryDueAt = 0L
         orangeProbe.close()
     }
 
@@ -297,6 +399,7 @@ class DramaDetector(private val service: AccessibilityService) {
         userScrollPausedUntil = now + USER_SCROLL_PAUSE_MS
         resetAdSwipeChain()
         sparseAdSinceAt = 0L
+        RuleEngine.clearFirstHitAt()
         Log.d(TAG, "用户往回滑(Δ=$deltaY)，暂停自动操作 ${USER_SCROLL_PAUSE_MS}ms")
 
         // 暂停到期后主动扫一次，不干等看门狗（否则最长再等 3 秒）
@@ -312,6 +415,10 @@ class DramaDetector(private val service: AccessibilityService) {
         adSwipeChain.reset()
     }
 
+    /** 复用的扫描缓冲（仅在主线程 detectAndAct 内使用，finally 中回收并清空）。 */
+    private val scanNodes = ArrayList<AccessibilityNodeInfo>(128)
+    private val pageTextBuilder = StringBuilder(1024)
+
     private fun detectAndAct(onResult: (String) -> Unit = {}, isWindowStateChange: Boolean = false) {
         if (isDragging) return
         // 用户刚手动滑过：这期间既不判定也不动作。
@@ -324,243 +431,277 @@ class DramaDetector(private val service: AccessibilityService) {
         pendingContentScanAt = 0L
         handler.removeCallbacks(contentScanRunnable)
         lastDetectAt = SystemClock.uptimeMillis()
-        
-        val nodes = ArrayList<AccessibilityNodeInfo>()
-        val pageTextBuilder = StringBuilder()
-        val scan = AccessibilityTreeReader.collectScan(
-            service = service,
-            out = nodes,
-            shouldStop = { isDragging },
-            pageText = pageTextBuilder,
-            supported = { isPackageSupported(it) },
-        )
-        val fgPkg = scan.packageName ?: run {
-            report("无障碍服务尚未就绪", onResult, log = true)
-            return
-        }
-        A11yState.foregroundPackage = fgPkg
 
-        when (scan.skip) {
-            AccessibilityTreeReader.ScanSkip.NON_TARGET -> {
-                report("当前界面无需检测", onResult)
-                return
-            }
-            AccessibilityTreeReader.ScanSkip.UNSUPPORTED -> {
-                // 适配哪些应用由已加载的规则包决定，不再硬编码红果。
-                report("当前 App ($fgPkg) 不在检测范围内", onResult)
-                return
-            }
-            AccessibilityTreeReader.ScanSkip.NO_WINDOW -> {
+        val nodes = scanNodes
+        nodes.clear()
+        pageTextBuilder.setLength(0)
+        try {
+            val scan = AccessibilityTreeReader.collectScan(
+                service = service,
+                out = nodes,
+                shouldStop = { isDragging },
+                pageText = pageTextBuilder,
+                supported = { isPackageSupported(it) },
+            )
+            lastScanSkip = scan.skip
+            val fgPkg = scan.packageName ?: run {
+                RuleEngine.clearFirstHitAt()
                 report("无障碍服务尚未就绪", onResult, log = true)
                 return
             }
-            AccessibilityTreeReader.ScanSkip.NONE -> Unit
-        }
-        A11yState.lastNodeCount = nodes.size
-        if (nodes.isEmpty()) {
-            // 这里已经在目标应用内，拿不到节点是真问题，值得记
-            report("未获取到窗口节点", onResult, log = true)
-            return
-        }
+            A11yState.foregroundPackage = fgPkg
 
-        val pageText = pageTextBuilder.toString()
-        A11yState.lastText = pageText.take(400)
-        val frameW = scan.frame.width()
-        val frameH = scan.frame.height()
-
-        // 日志只在 debug 构建里打。
-        // 原来这两行无条件每帧执行：字符串拼接 + logcat 写入在事件密集时
-        // （红果首页轮播可到 50ms 一次）本身就是可观的开销，Release 版不需要。
-        if (BuildConfig.DEBUG) {
-            Log.d(TAG, "scan: fg=$fgPkg nodes=${nodes.size} textLen=${pageText.length}")
-            // 页面文本变化时才打印，避免刷屏；排查误判时这是最关键的一行
-            if (pageText != lastLoggedPageText) {
-                lastLoggedPageText = pageText
-                Log.d(TAG, "pageText[${fgPkg}]: ${pageText.take(160)}")
-            }
-        }
-        
-        // 订阅规则优先；只有规则包“没有命中/未加载”时才回退内置规则。
-        // 如果某条订阅规则已经命中判据，但被确认计时、规则冷却或限流抑制，
-        // 本轮必须等待，不能回退到内置规则绕过这些状态检查。
-        var action = RuleEngine.match(service, nodes, pageText, frameW, frameH, fgPkg)
-        val ruleSuppressed = action == null && RuleEngine.isLastMatchSuppressed()
-        if (action == null && !ruleSuppressed) {
-            action = DramaRules.match(nodes, pageText, frameW, frameH, fgPkg)
-        }
-
-        // 规则没命中，但可能是「确认时间还没等够」而不是「不是广告」。
-        // 这时主动安排一次短延迟重扫，而不是干等下一个界面事件 ——
-        // 内容事件被 350ms 节流挡掉、或页面静止不产生事件时，
-        // 光靠事件碰运气会把响应拖到 1 秒以上。
-        // 引擎会回报「还有规则在等确认」以及还要等多久。
-        if (action == null && ruleSuppressed) {
-            val delay = RuleEngine.suppressedRetryDelayMs()
-            if (delay > 0L) scheduleRetry(delay, "规则抑制(${RuleEngine.lastMatchSuppressedReason ?: "unknown"})")
-        }
-        if (action == null) {
-            val wait = RuleEngine.pendingConfirmWaitMs(fgPkg)
-            if (wait > 0L) {
-                // 这条是诊断关键：判据已命中、只是确认没等够，还要等多久。
-                val nowMs = SystemClock.uptimeMillis()
-                // 判据命中但还在等确认 —— 这是「为什么慢了」的关键证据，
-                // 但同一条等待会被反复触发，所以放宽到 2 秒一条，
-                // 400ms 那档对「等确认」这种持续状态太密了。
-                if (nowMs - lastConfirmLogAt >= 2_000L) {
-                    lastConfirmLogAt = nowMs
-                    val ruleId = RuleEngine.lastPendingRuleId ?: "?"
-                    DevLog.event("scan", "判据命中(${ruleId})，等确认 ${wait}ms")
+            when (scan.skip) {
+                AccessibilityTreeReader.ScanSkip.NON_TARGET -> {
+                    RuleEngine.clearFirstHitAt()
+                    report("当前界面无需检测", onResult)
+                    return
                 }
-                scheduleRetry(wait.coerceAtLeast(60L), "等待规则确认(${wait}ms)")
+                AccessibilityTreeReader.ScanSkip.UNSUPPORTED -> {
+                    // 适配哪些应用由已加载的规则包决定，不再硬编码红果。
+                    RuleEngine.clearFirstHitAt()
+                    report("当前 App ($fgPkg) 不在检测范围内", onResult)
+                    return
+                }
+                AccessibilityTreeReader.ScanSkip.NO_WINDOW -> {
+                    RuleEngine.clearFirstHitAt()
+                    report("无障碍服务尚未就绪", onResult, log = true)
+                    return
+                }
+                AccessibilityTreeReader.ScanSkip.NONE -> Unit
             }
-        }
-        
-        // 横屏橙色按钮检测（仅广告跳过）
-        val nowOrange = SystemClock.uptimeMillis()
-        val landscapeAmbiguous = action == null &&
-            isLandscapeAmbiguous(frameW, frameH, pageText, fgPkg)
+            A11yState.lastNodeCount = nodes.size
+            if (nodes.isEmpty()) {
+                // 这里已经在目标应用内，拿不到节点是真问题，值得记
+                RuleEngine.clearFirstHitAt()
+                report("未获取到窗口节点", onResult, log = true)
+                return
+            }
+
+            val pageText = pageTextBuilder.toString()
+            A11yState.lastText = pageText.take(400)
+            val frameW = scan.frame.width()
+            val frameH = scan.frame.height()
+
+            // 当前帖切换检测：只读已经收集到的可见节点，不额外遍历无障碍树。
+            // 锚点缺失（过渡态/非信息流）时 observe 返回 false，行为与原来完全一致。
+            val switchObs = feedSwitchTracker.observe(
+                anchors = currentPostAnchors(nodes, frameH),
+                frameH = frameH,
+                pkg = fgPkg,
+            )
+
+            // 日志只在 debug 构建里打。
+            // 原来这两行无条件每帧执行：字符串拼接 + logcat 写入在事件密集时
+            // （红果首页轮播可到 50ms 一次）本身就是可观的开销，Release 版不需要。
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "scan: fg=$fgPkg nodes=${nodes.size} textLen=${pageText.length}")
+                // 页面文本变化时才打印，避免刷屏；排查误判时这是最关键的一行
+                if (pageText != lastLoggedPageText) {
+                    lastLoggedPageText = pageText
+                    Log.d(TAG, "pageText[${fgPkg}]: ${pageText.take(160)}")
+                }
+            }
             
-        if (landscapeAmbiguous && nowOrange >= nextAllowedAt) {
-            val fresh = orangeProbe.at != 0L && nowOrange - orangeProbe.at <= ORANGE_RATIO_FRESH_MS
-            if (!fresh) {
-                orangeProbe.request()
-                if (!orangeRetryPending) {
+            // 订阅规则优先；只有规则包“没有命中/未加载”时才回退内置规则。
+            // 如果某条订阅规则已经命中判据，但被确认计时、规则冷却或限流抑制，
+            // 本轮必须等待，不能回退到内置规则绕过这些状态检查。
+            var action = RuleEngine.match(
+                ctx = service,
+                nodes = nodes,
+                pageText = pageText,
+                frameW = frameW,
+                frameH = frameH,
+                fgPkg = fgPkg,
+                bypassConfirm = switchObs.bypassConfirm,
+            )
+            val ruleSuppressed = action == null && RuleEngine.isLastMatchSuppressed()
+            if (action == null && !ruleSuppressed) {
+                action = DramaRules.match(nodes, pageText, frameW, frameH, fgPkg)
+            }
+
+            // 规则没命中，但可能是「确认时间还没等够」而不是「不是广告」。
+            // 这时主动安排一次短延迟重扫，而不是干等下一个界面事件 ——
+            // 内容事件被 350ms 节流挡掉、或页面静止不产生事件时，
+            // 光靠事件碰运气会把响应拖到 1 秒以上。
+            // 引擎会回报「还有规则在等确认」以及还要等多久。
+            if (action == null && ruleSuppressed) {
+                val delay = RuleEngine.suppressedRetryDelayMs()
+                if (delay > 0L) scheduleRetry(delay, "规则抑制(${RuleEngine.lastMatchSuppressedReason ?: "unknown"})")
+            }
+            if (action == null) {
+                val wait = RuleEngine.pendingConfirmWaitMs(fgPkg)
+                if (wait > 0L) {
+                    // 这条是诊断关键：判据已命中、只是确认没等够，还要等多久。
+                    val nowMs = SystemClock.uptimeMillis()
+                    // 判据命中但还在等确认 —— 这是「为什么慢了」的关键证据，
+                    // 但同一条等待会被反复触发，所以放宽到 2 秒一条，
+                    // 400ms 那档对「等确认」这种持续状态太密了。
+                    if (nowMs - lastConfirmLogAt >= 2_000L) {
+                        lastConfirmLogAt = nowMs
+                        val ruleId = RuleEngine.lastPendingRuleId ?: "?"
+                        DevLog.event("scan", "判据命中(${ruleId})，持续确认中（剩余 ${wait}ms）")
+                    }
+                    scheduleRetry(wait.coerceAtLeast(60L), "等待规则确认(${wait}ms)")
+                }
+            }
+            
+            // 横屏橙色按钮检测（仅广告跳过）
+            val nowOrange = SystemClock.uptimeMillis()
+            val landscapeAmbiguous = action == null &&
+                isLandscapeAmbiguous(frameW, frameH, pageText, fgPkg)
+                
+            if (landscapeAmbiguous && nowOrange >= nextAllowedAt) {
+                val fresh = orangeProbe.at != 0L && nowOrange - orangeProbe.at <= ORANGE_RATIO_FRESH_MS
+                if (!fresh) {
+                    orangeProbe.request()
+                    if (!orangeRetryPending) {
+                        orangeRetryPending = true
+                        scheduleRetry(ORANGE_RETRY_MS, "橙色按钮探测")
+                    }
+                    return
+                }
+                orangeRetryPending = false
+                if (orangeProbe.isButton && orangeProbe.seq != lastCountedOrangeSeq) {
+                    lastCountedOrangeSeq = orangeProbe.seq
+                    orangeHitCount++
+                } else if (!orangeProbe.isButton) {
+                    orangeHitCount = 0
+                }
+                if (orangeProbe.seq != lastLoggedOrangeSeq) {
+                    lastLoggedOrangeSeq = orangeProbe.seq
+                    Log.d(TAG, "横屏橙色检测: ${orangeProbe.info} 命中 $orangeHitCount/$ORANGE_HITS_REQUIRED")
+                }
+                if (orangeHitCount >= ORANGE_HITS_REQUIRED) {
+                    orangeHitCount = 0
+                    orangeProbe.clearFreshness()
+                    // 橙色按钮是截图探测得到的合成动作，不属于任何规则命中；
+                    // 清掉 RuleEngine 可能残留的 confirm 起点，避免把旧规则耗时算到它头上。
+                    RuleEngine.clearFirstHitAt()
+                    action = DramaAction(DramaActionType.SWIPE_UP, null, DramaRules.REASON_ORANGE_AD, immediate = true)
+                } else if (orangeProbe.isButton) {
+                    orangeProbe.request()
                     orangeRetryPending = true
-                    scheduleRetry(ORANGE_RETRY_MS, "橙色按钮探测")
+                    scheduleRetry(ORANGE_RETRY_MS, "橙色按钮确认")
+                    return
                 }
-                AccessibilityTreeReader.recycleAll(nodes)
-                return
-            }
-            orangeRetryPending = false
-            if (orangeProbe.isButton && orangeProbe.seq != lastCountedOrangeSeq) {
-                lastCountedOrangeSeq = orangeProbe.seq
-                orangeHitCount++
-            } else if (!orangeProbe.isButton) {
+            } else if (!landscapeAmbiguous) {
                 orangeHitCount = 0
             }
-            if (orangeProbe.seq != lastLoggedOrangeSeq) {
-                lastLoggedOrangeSeq = orangeProbe.seq
-                Log.d(TAG, "横屏橙色检测: ${orangeProbe.info} 命中 $orangeHitCount/$ORANGE_HITS_REQUIRED")
-            }
-            if (orangeHitCount >= ORANGE_HITS_REQUIRED) {
-                orangeHitCount = 0
-                orangeProbe.clearFreshness()
-                action = DramaAction(DramaActionType.SWIPE_UP, null, DramaRules.REASON_ORANGE_AD, immediate = true)
-            } else if (orangeProbe.isButton) {
+            
+            // 横屏模糊态轮询
+            if (landscapeAmbiguous && action == null && landscapePollLeft > 0 &&
+                nowOrange >= nextLandscapePollAt
+            ) {
+                landscapePollLeft--
+                val wait = if (nowOrange < nextAllowedAt) {
+                    (nextAllowedAt - nowOrange).coerceAtLeast(200L)
+                } else {
+                    LANDSCAPE_POLL_MS
+                }
+                nextLandscapePollAt = nowOrange + wait
                 orangeProbe.request()
-                orangeRetryPending = true
-                scheduleRetry(ORANGE_RETRY_MS, "橙色按钮确认")
-                AccessibilityTreeReader.recycleAll(nodes)
-                return
+                scheduleRetry(wait, "横屏轮询(剩 $landscapePollLeft)")
             }
-        } else if (!landscapeAmbiguous) {
-            orangeHitCount = 0
-        }
-        
-        // 横屏模糊态轮询
-        if (landscapeAmbiguous && action == null && landscapePollLeft > 0 &&
-            nowOrange >= nextLandscapePollAt
-        ) {
-            landscapePollLeft--
-            val wait = if (nowOrange < nextAllowedAt) {
-                (nextAllowedAt - nowOrange).coerceAtLeast(200L)
+            
+            // 稀疏树确认
+            if (action?.reason != DramaRules.REASON_SPARSE_AD) {
+                sparseAdSinceAt = 0L
             } else {
-                LANDSCAPE_POLL_MS
-            }
-            nextLandscapePollAt = nowOrange + wait
-            orangeProbe.request()
-            scheduleRetry(wait, "横屏轮询(剩 $landscapePollLeft)")
-        }
-        
-        // 稀疏树确认
-        if (action?.reason != DramaRules.REASON_SPARSE_AD) {
-            sparseAdSinceAt = 0L
-        } else {
-            val nowSparse = SystemClock.uptimeMillis()
-            if (sparseAdSinceAt == 0L) sparseAdSinceAt = nowSparse
-            val held = nowSparse - sparseAdSinceAt
-            if (held < SPARSE_AD_CONFIRM_MS) {
-                scheduleRetry((SPARSE_AD_CONFIRM_MS - held).coerceAtLeast(50L), "稀疏树确认")
-                AccessibilityTreeReader.recycleAll(nodes)
-                return
-            }
-        }
-        
-        if (action != null) {
-            // 倒计时等待（仅广告）
-            val isEndCard = action.reason == DramaRules.REASON_END_CARD
-            if (!isEndCard && action.type == DramaActionType.SWIPE_UP && withinCountdownWindow(pageText)) {
-                resetAdSwipeChain()
-                nextAllowedAt = 0
-                val remain = countdownDeadlineAt - SystemClock.uptimeMillis()
-                Log.i(TAG, "检测到倒计时，滑动推迟 ${remain}ms")
-                scheduleRetry(remain.coerceAtLeast(50L), "倒计时结束")
-                AccessibilityTreeReader.recycleAll(nodes)
-                return
-            }
-            
-            // 冷却检查
-            val isAdSwipe = action.type == DramaActionType.SWIPE_UP && !isEndCard
-            val now = SystemClock.uptimeMillis()
-            if (isAdSwipe) adSwipeChain.resetIfStale(now)
-            val adSwipeRetry = isAdSwipe && adSwipeChain.canRetry(now)
-
-            if (now < nextAllowedAt && !adSwipeRetry) {
-                if (now - lastCooldownNoticeAt >= 500L) {
-                    lastCooldownNoticeAt = now
-                    val remain = (nextAllowedAt - now).coerceAtLeast(50L)
-                    scheduleRetry(remain, "冷却结束补扫")
-                }
-                AccessibilityTreeReader.recycleAll(nodes)
-                return
-            }
-            
-            // 设置冷却
-            val cooldown = if (action.reason.contains("穿山甲")) {
-                PANGLE_AD_COOLDOWN_MS
-            } else {
-                MIN_ACTION_INTERVAL_MS
-            }
-            nextAllowedAt = now + cooldown
-            lastActionAt = now
-            landscapePollLeft = LANDSCAPE_POLL_MAX
-            nextLandscapePollAt = 0L
-            
-            Log.i(TAG, "执行动作: ${action.type} (${action.reason})")
-            DevLog.event("a11y", "${action.reason}")
-            A11yState.lastAction = action.reason
-            A11yState.lastActionAt = now
-
-            val ok = perform(action)
-            if (action.reason == DramaRules.REASON_SPARSE_AD) sparseAdSinceAt = 0L
-            if (ok) {
-                runCatching { StatsStore.bump(service, fgPkg, statLabelOf(fgPkg)) }
-                // 响应耗时：从规则首次判据命中到现在。只记成功的动作，
-                // 失败的不该拉低平均值。注意这个数**不是**「节省的时间」——
-                // 广告原本多长我们读不到，但「自动化多快」是能如实测量的。
-                val hitAt = RuleEngine.consumeFirstHitAt()
-                if (hitAt > 0L && now >= hitAt) {
-                    runCatching { StatsStore.recordLatency(service, now - hitAt) }
-                }
-            } else {
-                // 没执行成功就别留下陈旧的起点，否则下次会算出一个巨大的假耗时
-                RuleEngine.consumeFirstHitAt()
-            }
-
-            Log.i(TAG, "执行${if (ok) "成功" else "失败"}: ${action.type} (${action.reason})")
-            report(if (ok) "已执行: ${action.reason}" else "动作执行失败", onResult, log = true)
-            
-            // 广告上滑链补扫
-            if (isAdSwipe) {
-                adSwipeChain.recordAction(now)?.let { gap ->
-                    scheduleRetry(gap, "广告上滑补扫")
+                val nowSparse = SystemClock.uptimeMillis()
+                if (sparseAdSinceAt == 0L) sparseAdSinceAt = nowSparse
+                val held = nowSparse - sparseAdSinceAt
+                if (held < SPARSE_AD_CONFIRM_MS) {
+                    scheduleRetry((SPARSE_AD_CONFIRM_MS - held).coerceAtLeast(50L), "稀疏树确认")
+                    // 保留同候选的首次命中起点：800ms 稀疏确认属于「识别到动作」
+                    // 的耗时，和 confirmMs 一样应计入。若此间换候选/丢候选/离开目标页，
+                    // RuleEngine.markHit(新 key)/clear 或检测器其它清理路径会清掉它。
+                    return
                 }
             }
-        } else {
-            report("未检测到片尾或广告", onResult)
-            maybeScheduleRetry(fgPkg, isWindowStateChange, pageText)
+            
+            if (action != null) {
+                // 倒计时等待（仅广告）
+                val isEndCard = action.reason == DramaRules.REASON_END_CARD
+                if (!isEndCard && action.type == DramaActionType.SWIPE_UP && withinCountdownWindow(pageText)) {
+                    resetAdSwipeChain()
+                    nextAllowedAt = 0
+                    val remain = countdownDeadlineAt - SystemClock.uptimeMillis()
+                    Log.i(TAG, "检测到倒计时，滑动推迟 ${remain}ms")
+                    scheduleRetry(remain.coerceAtLeast(50L), "倒计时结束")
+                    RuleEngine.clearFirstHitAt()
+                    return
+                }
+                
+                // 冷却检查
+                val isAdSwipe = action.type == DramaActionType.SWIPE_UP && !isEndCard
+                val now = SystemClock.uptimeMillis()
+                if (isAdSwipe) adSwipeChain.resetIfStale(now)
+                val adSwipeRetry = isAdSwipe && adSwipeChain.canRetry(now)
+
+                if (now < nextAllowedAt && !adSwipeRetry) {
+                    if (now - lastCooldownNoticeAt >= 500L) {
+                        lastCooldownNoticeAt = now
+                        val remain = (nextAllowedAt - now).coerceAtLeast(50L)
+                        scheduleRetry(remain, "冷却结束补扫")
+                    }
+                    RuleEngine.clearFirstHitAt()
+                    return
+                }
+                
+                // 设置冷却
+                val cooldown = if (action.reason.contains("穿山甲")) {
+                    PANGLE_AD_COOLDOWN_MS
+                } else {
+                    MIN_ACTION_INTERVAL_MS
+                }
+                nextAllowedAt = now + cooldown
+                lastActionAt = now
+                landscapePollLeft = LANDSCAPE_POLL_MAX
+                nextLandscapePollAt = 0L
+                
+                Log.i(TAG, "执行动作: ${action.type} (${action.reason})")
+                if (switchObs.bypassConfirm) {
+                    DevLog.event("a11y", "切换免确认: ${switchObs.key ?: "?"} → ${action.reason}")
+                }
+                DevLog.event("a11y", "${action.reason}")
+                A11yState.lastAction = action.reason
+                A11yState.lastActionAt = now
+
+                val ok = runCatching { perform(action) }.getOrDefault(false)
+                if (action.reason == DramaRules.REASON_SPARSE_AD) sparseAdSinceAt = 0L
+                if (ok) {
+                    runCatching { StatsStore.bump(service, fgPkg, statLabelOf(fgPkg)) }
+                    // 响应耗时：从规则首次判据命中到现在。只记成功的动作，
+                    // 失败的不该拉低平均值。注意这个数**不是**「节省的时间」——
+                    // 广告原本多长我们读不到，但「自动化多快」是能如实测量的。
+                    val hitAt = RuleEngine.consumeFirstHitAt()
+                    if (hitAt > 0L && now >= hitAt) {
+                        runCatching { StatsStore.recordLatency(service, now - hitAt) }
+                    }
+                } else {
+                    // 没执行成功就别留下陈旧的起点，否则下次会算出一个巨大的假耗时
+                    RuleEngine.consumeFirstHitAt()
+                }
+
+                Log.i(TAG, "执行${if (ok) "成功" else "失败"}: ${action.type} (${action.reason})")
+                report(if (ok) "已执行: ${action.reason}" else "动作执行失败", onResult, log = true)
+                
+                // 广告上滑链补扫
+                if (isAdSwipe) {
+                    adSwipeChain.recordAction(now)?.let { gap ->
+                        scheduleRetry(gap, "广告上滑补扫")
+                    }
+                }
+            } else {
+                report("未检测到片尾或广告", onResult)
+                maybeScheduleRetry(fgPkg, isWindowStateChange, pageText)
+            }
+        } finally {
+            AccessibilityTreeReader.recycleAll(nodes)
+            nodes.clear()
+            pageTextBuilder.setLength(0)
         }
-        AccessibilityTreeReader.recycleAll(nodes)
     }
 
     /** 统一上报：同时写状态对象和回调，避免 UI 与日志不一致。 */
@@ -574,6 +715,34 @@ class DramaDetector(private val service: AccessibilityService) {
      * 每秒都会触发，全部落盘会把日志刷成「当前界面无需检测」的复读机，
      * 真正有用的记录（为什么该跳没跳、卡在哪个护栏）全被淹掉。
      */
+    /**
+     * 从可见节点里取当前帖的账号锚点（id=title、文本 @ 开头、落在主视区下缘）。
+     * 只复用本轮 collectNodes 已经拿到的节点，不额外做无障碍 IPC。
+     */
+    private fun currentPostAnchors(
+        nodes: List<AccessibilityNodeInfo>,
+        frameH: Int,
+    ): List<FeedPostSwitchTracker.Anchor> {
+        if (frameH <= 0) return emptyList()
+        val lo = frameH * FEED_ANCHOR_START_FRAC
+        val hi = frameH * FEED_ANCHOR_END_FRAC
+        val out = ArrayList<FeedPostSwitchTracker.Anchor>(2)
+        for (node in nodes) {
+            val id = node.viewIdResourceName ?: continue
+            if (!id.endsWith("/title")) continue
+            val title = node.text?.toString() ?: continue
+            if (!title.startsWith("@")) continue
+            try {
+                node.getBoundsInScreen(anchorRect)
+            } catch (_: Throwable) {
+                continue
+            }
+            if (anchorRect.top < lo || anchorRect.top >= hi) continue
+            out.add(FeedPostSwitchTracker.Anchor(title, anchorRect.top))
+        }
+        return out
+    }
+
     private fun report(msg: String, onResult: (String) -> Unit, log: Boolean = false) {
         if (log) {
             val now = SystemClock.uptimeMillis()
@@ -617,10 +786,22 @@ class DramaDetector(private val service: AccessibilityService) {
         scheduleRetry(RETRY_DELAY_MS, "窗口切换")
     }
 
+    /**
+     * 安排一次重扫，采用「最早到期优先」：
+     * 已有一个更早的重扫在等待时，后到的（更晚的）请求不能覆盖它，
+     * 否则短延迟确认会被长延迟冷却/轮询吞掉，响应变慢（Kimi优化方案 §3.3 / 阶段C）。
+     */
     private fun scheduleRetry(delay: Long, reason: String) {
+        val now = SystemClock.uptimeMillis()
+        val due = nextRetryDue(pendingRetryDueAt, now, delay)
+        // 已有更早或同一时刻的待执行：保留它，不重排。
+        if (due == pendingRetryDueAt) return
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "scheduleRetry +${delay}ms ($reason), due=$due")
+        }
         handler.removeCallbacks(retryRunnable)
-        retryPending = true
-        handler.postDelayed(retryRunnable, delay)
+        pendingRetryDueAt = due
+        handler.postDelayed(retryRunnable, delay.coerceAtLeast(1L))
     }
 
     /**

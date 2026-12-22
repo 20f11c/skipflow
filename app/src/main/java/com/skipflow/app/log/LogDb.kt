@@ -60,12 +60,11 @@ object LogDb {
 
     /** 异步写一条；同一批在一个事务里提交，避免每条都 fsync。 */
     fun append(at: Long, level: Char, tag: String, message: String) {
-        val row = Row(at, level, tag, message)
-        val flushNow = synchronized(pendingLock) {
-            pending.add(row)
-            pending.size >= 16
-        }
-        if (flushNow) flush() else scheduleFlush()
+        synchronized(pendingLock) { pending.add(Row(at, level, tag, message)) }
+        // flush 永远走单线程 executor：DevLog 可能由无障碍线程调用，
+        // 不能在调用线程做 SQLite 事务（Kimi优化方案 B5）。
+        // 每次 append 都提交一个 flush 任务，由 flush 内部判断是否有待写、攒够一批再落盘。
+        scheduleFlush()
     }
 
     private fun scheduleFlush() {

@@ -253,4 +253,24 @@ class RuleEvaluatorTest {
         assertEquals(RuleActionKind.SWIPE_UP, eval(spec, text = atLimit)?.action)
         assertNull(eval(spec, text = atLimit + "x"))
     }
+
+    @Test
+    fun douyinLiveCardRegexIgnoresAuthorLiveBadgeOnNormalVideo() {
+        // 修复：作者头像的 contentDescription 是「账号名+直播中」（如「杭州日报直播中」），
+        // 普通视频不能因此误命中直播推荐卡；独立文案「直播中」仍应命中。
+        val liveSpec = spec(
+            type = "pageText",
+            regex = listOf("(^|\\s)直播中"),
+            require = listOf("首页", "朋友"),
+            excludeState = "editable",
+            minNodes = 130,
+            minPageTextLen = 200,
+        )
+        val nodes = List(130) { FakeNode(nodeId = it) }
+        val body = "内容 ".repeat(80)
+        val normalVideo = "关注 杭州日报直播中 $body 首页 朋友"
+        assertNull(eval(liveSpec, nodes, normalVideo))
+        val liveCard = "$body 首页 朋友 直播中 1234 人看过"
+        assertEquals(RuleActionKind.SWIPE_UP, eval(liveSpec, nodes, liveCard)?.action)
+    }
 }

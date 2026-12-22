@@ -23,7 +23,11 @@ object RuleParser {
     private val ACTIONS = setOf("swipeUp", "swipeDown", "click", "back", "wait", "none")
     private val REGIONS = setOf("any", "topRight", "topLeft")
 
-    fun parse(raw: String): RulePackage? {
+    fun parse(
+        raw: String,
+        /** 调用方已完成验签后传入的信任状态；parser 本身不做密码学操作。 */
+        trust: RuleTrust = RuleTrust.UNVERIFIED,
+    ): RulePackage? {
         // 静态托管常给 UTF-8 BOM，org.json 会把它当成非法字符。
         val root = runCatching { JSONObject(raw.removePrefix("\uFEFF")) }.getOrNull() ?: return null
 
@@ -31,6 +35,8 @@ object RuleParser {
         if (root.optInt("schemaVersion", -1) != 1) return null
         val name = root.textOrNull("name") ?: return null
         val packageName = root.textOrNull("package") ?: return null
+        // 通配包名整包拒收：远程规则不得声明「操作任意 App」（Kimi优化方案 §3.1）。
+        if (packageName == "*" || packageName.contains(",")) return null
         val version = root.textOrNull("version") ?: return null
         // 版本号约定用点分数字（推荐日期形式 2026.12.11）。
         // 不合规只记警告、不拒收整包 —— 第三方源写 v1.0 之类的很常见，
@@ -85,9 +91,10 @@ object RuleParser {
             minAppVersion = root.textOrNull("minAppVersion"),
             rules = fixed,
             switches = switchList,
-            // 签名只作来源标识：规则源对第三方开放，真正的信任是「用户信任他填的 URL」，
-            // 所以这里不做密码学校验，有 signature 字段就认为它标了来源。
-            signed = !root.isNull("signature"),
+            // 信任状态由调用方在验签后传入；parser 不根据任意 signature 字段自授权。
+            // 旧版本「有 signature 字段即 signed=true」可被第三方伪造，已废弃（Kimi优化方案 §3.1）。
+            signed = trust == RuleTrust.VERIFIED_OFFICIAL,
+            trust = trust,
             warnings = warnings,
             fetchedAt = 0L,
             homepage = root.textOrNull("homepage"),

@@ -46,6 +46,7 @@
 
     <!-- 通用 -->
     <string name="common_cancel">取消</string>
+    <string name="common_close">关闭</string>
     <string name="common_back">返回</string>
     <string name="common_retry">重试</string>
     <string name="common_check">检查</string>
@@ -77,6 +78,10 @@
     <string name="home_no_events">还没有运行记录</string>
     <string name="home_guard_idle">后台守护 · 无需操作</string>
     <string name="home_guard_start">点击开启无障碍服务</string>
+    <string name="home_caption_connected">无障碍已连接 · %1$d 个规则生效中</string>
+    <string name="home_caption_disconnected">无障碍未连接 · %1$d 个规则已启用</string>
+    <string name="home_activity_skipped">已跳过：%1$s</string>
+    <string name="home_activity_failed">自动处理未完成</string>
     <string name="home_kicker">AUTOMATION · 自动化</string>
     <string name="home_status_running">运行中</string>
     <string name="home_status_paused">已暂停</string>
@@ -131,6 +136,8 @@
     <string name="toast_browser_failed">打不开浏览器，请手动访问：%1$s</string>
     <string name="toast_all_up_to_date">全部已是最新</string>
     <string name="toast_selected_up_to_date">所选来源已是最新</string>
+    <string name="toast_check_partial_failed">检查完成：%1$d 个源失败，%2$d 个已是最新</string>
+    <string name="toast_check_all_failed">检查失败：所有源都不可用</string>
     <string name="toast_new_version">有新版本 v%1$s</string>
     <string name="toast_is_up_to_date">已是最新</string>
     <string name="toast_updated_to">已更新到 v%1$s</string>
@@ -181,7 +188,14 @@
     <string name="detail_min_app_version">最低 App 版本</string>
     <string name="detail_not_limited">不限</string>
     <string name="detail_source_signature">来源签名</string>
-    <string name="detail_official_signature">官方签名</string>
+    <string name="detail_official_signature">官方签名（已验证）</string>
+    <string name="detail_signature_unverified">未签名（第三方源）</string>
+    <string name="detail_signature_invalid">签名验证失败</string>
+    <string name="detail_target_grant_title">需要授权目标应用</string>
+    <string name="detail_target_grant_desc">这份规则将读取并操作「%1$s」的界面。仅在你信任该规则源时授权；未授权前规则不会生效。</string>
+    <string name="detail_target_grant_action">授权并启用</string>
+    <string name="detail_target_granted">已授权目标应用</string>
+    <string name="detail_target_grant_revoke">撤销授权</string>
     <string name="detail_view_edit_rules">查看 / 编辑规则</string>
     <string name="detail_view_edit_rules_desc">查看每条规则的判据与动作，可修改关键词</string>
     <string name="detail_privacy_note">规则只匹配界面文本，不读取播放内容，也不上传数据。</string>

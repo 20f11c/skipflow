@@ -49,7 +49,7 @@ class RuleCacheTest {
     fun writeThenReadReturnsParsedPackageWithFetchedAt() {
         cache.write("sub/1", "ok", 1_234L)
         assertTrue(File(dir, "sub_1.json").isFile)
-        assertEquals("1234", File(dir, "sub_1.meta").readText())
+        assertEquals("1234|UNVERIFIED", File(dir, "sub_1.meta").readText())
         assertEquals(RuleCache.checksumOf("ok"), cache.cachedChecksum("sub/1"))
 
         val parsed = cache.cached("sub/1")

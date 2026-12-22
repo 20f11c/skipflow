@@ -26,8 +26,10 @@ data class RuleSubscription(
     val ruleCount: Int = 0,
     /** 规则包要求的最低 App 版本；高于当前版本时整包拒收（旧 App 不会被新规则带崩）。 */
     val minAppVersion: String? = null,
-    /** 规则包里带 signature 字段即为 true，只作来源标识，不做密码学校验。 */
+    /** 兼容旧字段：等于 trust == VERIFIED_OFFICIAL。新代码请用 [trust]。 */
     val signed: Boolean = false,
+    /** 信任状态：已验证官方 / 未签名第三方 / 签名无效（Kimi优化方案 §3.1）。 */
+    val trust: RuleTrust = RuleTrust.UNVERIFIED,
     val lastCheckedAt: Long = 0L,
     /** 最近一次失败原因，成功后清空。UI 折行显示，不要塞长堆栈。 */
     val lastError: String? = null,
@@ -188,7 +190,10 @@ data class RulePackage(
     val version: String,
     val minAppVersion: String?,
     val rules: List<RuleSpec>,
+    /** 兼容旧字段：等于 trust == VERIFIED_OFFICIAL。新代码请用 [trust]。 */
     val signed: Boolean,
+    /** 信任状态：已验证官方 / 未签名第三方 / 签名无效（Kimi优化方案 §3.1）。 */
+    val trust: RuleTrust = RuleTrust.UNVERIFIED,
     /** 规则包声明的开关，UI 据此渲染；空表示这个包没有可切换项。 */
     val switches: List<RuleSwitch> = emptyList(),
     val warnings: List<String> = emptyList(),

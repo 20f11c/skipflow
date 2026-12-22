@@ -14,6 +14,7 @@ import com.skipflow.app.rules.RuleStore
 import com.skipflow.app.rules.RuleSubscription
 import com.skipflow.app.rules.RuleSwitchStore
 import com.skipflow.app.rules.SubscriptionStore
+import com.skipflow.app.rules.TargetGrantStore
 import com.skipflow.app.ui.hostNameOf
 import com.skipflow.app.ui.toast
 import kotlinx.coroutines.CoroutineScope
@@ -64,8 +65,13 @@ class SubscriptionController(
         subscriptions = seeded
         packages = withContext(Dispatchers.IO) {
             seeded.associate { sub ->
-                sub.id to (RuleStore.cached(ctx, sub.id)
-                    ?: if (sub.id in RuleStore.OFFICIAL_IDS) RuleStore.builtIn(ctx, sub.id) else null)
+                val cached = RuleStore.cached(ctx, sub.id)
+                val builtIn = if (sub.id in RuleStore.OFFICIAL_IDS) {
+                    RuleStore.builtIn(ctx, sub.id)
+                } else {
+                    null
+                }
+                sub.id to RuleStore.preferNewerLocal(cached, builtIn)
             }
         }
         // 完全没有缓存的（首次安装 / 新加的源）必须拉一次，否则规则是空的。
@@ -87,9 +93,19 @@ class SubscriptionController(
         }
     }
 
-    /** 拉一个订阅并落库：成功清空 lastError，失败只写 lastError，不动已有版本信息。 */
-    private suspend fun refresh(sub: RuleSubscription): RuleSubscription {
-        val result = withContext(Dispatchers.IO) { RuleStore.fetch(ctx, sub) }
+    /**
+     * 拉一个订阅并落库：成功清空 lastError，失败只写 lastError，不动已有版本信息。
+     *
+     * [forceReplace] 只用于用户修改订阅地址：新源版本号与旧源没有可比性，成功时强制覆盖缓存；
+     * 失败时不删旧缓存，旧规则仍然可用。
+     */
+    private suspend fun refresh(
+        sub: RuleSubscription,
+        forceReplace: Boolean = false,
+    ): RuleSubscription {
+        val result = withContext(Dispatchers.IO) {
+            RuleStore.fetch(ctx, sub, forceReplace = forceReplace)
+        }
         val now = System.currentTimeMillis()
         return result.fold(
             onSuccess = { pkg ->
@@ -106,6 +122,7 @@ class SubscriptionController(
                     ruleCount = pkg.rules.size,
                     minAppVersion = pkg.minAppVersion,
                     signed = pkg.signed,
+                    trust = pkg.trust,
                     lastCheckedAt = now,
                     lastError = null,
                 )
@@ -144,11 +161,17 @@ class SubscriptionController(
         scope.launch {
             try {
                 val found = HashMap<String, String>()
+                var succeeded = 0
+                var failed = 0
                 for (sub in subscriptions) {
                     if (!sub.enabled) continue
-                    RuleStore.checkOnly(ctx, sub).onSuccess { remote ->
-                        if (remote.hasUpdate) found[sub.id] = remote.version
-                    }
+                    RuleStore.checkOnly(ctx, sub).fold(
+                        onSuccess = { remote ->
+                            succeeded++
+                            if (remote.hasUpdate) found[sub.id] = remote.version
+                        },
+                        onFailure = { failed++ },
+                    )
                 }
                 pendingUpdates = found
                 persist(
@@ -156,7 +179,8 @@ class SubscriptionController(
                         if (it.enabled) it.copy(lastCheckedAt = System.currentTimeMillis()) else it
                     },
                 )
-                if (found.isEmpty()) toast(ctx, ctx.getString(R.string.toast_all_up_to_date))
+                // 失败不能伪装成「全部最新」：只有全部成功且无更新才报最新。
+                toastForCheckResult(succeeded, failed, found.isNotEmpty(), R.string.toast_all_up_to_date)
             } finally {
                 checkingAll = false
             }
@@ -170,11 +194,17 @@ class SubscriptionController(
         scope.launch {
             try {
                 val found = HashMap<String, String>()
+                var succeeded = 0
+                var failed = 0
                 for (sub in subscriptions) {
                     if (sub.id !in ids || !sub.enabled) continue
-                    RuleStore.checkOnly(ctx, sub).onSuccess { remote ->
-                        if (remote.hasUpdate) found[sub.id] = remote.version
-                    }
+                    RuleStore.checkOnly(ctx, sub).fold(
+                        onSuccess = { remote ->
+                            succeeded++
+                            if (remote.hasUpdate) found[sub.id] = remote.version
+                        },
+                        onFailure = { failed++ },
+                    )
                 }
                 pendingUpdates = pendingUpdates.filterKeys { it !in ids } + found
                 persist(
@@ -186,10 +216,24 @@ class SubscriptionController(
                         }
                     },
                 )
-                if (found.isEmpty()) toast(ctx, ctx.getString(R.string.toast_selected_up_to_date))
+                toastForCheckResult(succeeded, failed, found.isNotEmpty(), R.string.toast_selected_up_to_date)
             } finally {
                 checkingAll = false
             }
+        }
+    }
+
+    /**
+     * 汇总检查结果并给出与真实结果一致的提示。
+     * 关键：检查失败绝不能显示成「已是最新」（Kimi优化方案 §3.5）。
+     */
+    private fun toastForCheckResult(succeeded: Int, failed: Int, hasUpdate: Boolean, allLatestRes: Int) {
+        when {
+            hasUpdate -> Unit // 有更新时列表行内已展示「更新到 vX」，不额外弹 toast
+            failed > 0 && succeeded == 0 -> toast(ctx, ctx.getString(R.string.toast_check_all_failed))
+            failed > 0 -> toast(ctx, ctx.getString(R.string.toast_check_partial_failed, failed, succeeded))
+            succeeded > 0 -> toast(ctx, ctx.getString(allLatestRes))
+            else -> Unit // 没有启用任何源，不打扰
         }
     }
 
@@ -235,11 +279,13 @@ class SubscriptionController(
         scope.launch {
             val updated = refresh(sub)
             persist(subscriptions.map { if (it.id == sub.id) updated else it })
-            pendingUpdates = pendingUpdates - sub.id
-            toast(
-                ctx,
-                ctx.getString(R.string.toast_updated_to, updated.version ?: "?"),
-            )
+            // 只有真正成功落库才清掉待更新标记；失败时保留，让用户可以重试。
+            if (updated.lastError == null) {
+                pendingUpdates = pendingUpdates - sub.id
+                toast(ctx, ctx.getString(R.string.toast_updated_to, updated.version ?: "?"))
+            } else {
+                toast(ctx, ctx.getString(R.string.toast_check_failed, updated.lastError ?: ""))
+            }
         }
     }
 
@@ -247,6 +293,9 @@ class SubscriptionController(
         scope.launch {
             val updated = refresh(sub)
             persist(subscriptions.map { if (it.id == sub.id) updated else it })
+            if (updated.lastError != null) {
+                toast(ctx, ctx.getString(R.string.toast_check_failed, updated.lastError ?: ""))
+            }
         }
     }
 
@@ -281,6 +330,32 @@ class SubscriptionController(
 
     fun setSwitchState(subId: String, switchId: String, on: Boolean) {
         RuleSwitchStore.setOn(ctx, RuleSwitchStore.keyOf(subId, switchId), on)
+        switchRevision++
+    }
+
+    /** 第三方源目标包是否已本地授权；官方源恒为 true。 */
+    fun isTargetGranted(sub: RuleSubscription): Boolean {
+        if (sub.id in RuleStore.OFFICIAL_IDS) return true
+        val pkg = packages[sub.id] ?: return false
+        return TargetGrantStore.isAllowed(ctx, sub.id, pkg.packageName, pkg.trust)
+    }
+
+    /** 目标包名（授权说明文案用）。 */
+    fun targetPackageOf(sub: RuleSubscription): String? = packages[sub.id]?.packageName
+
+    /** 用户确认授权目标包：写本地授权并使引擎重编译。 */
+    fun grantTarget(sub: RuleSubscription) {
+        val pkg = packages[sub.id] ?: return
+        TargetGrantStore.grant(ctx, sub.id, pkg.packageName)
+        RuleEngine.invalidate()
+        switchRevision++
+    }
+
+    /** 撤销目标包授权。 */
+    fun revokeTarget(sub: RuleSubscription) {
+        val pkg = packages[sub.id] ?: return
+        TargetGrantStore.revoke(ctx, sub.id, pkg.packageName)
+        RuleEngine.invalidate()
         switchRevision++
     }
 
@@ -319,20 +394,22 @@ class SubscriptionController(
                     onDone()
                     return
                 }
-                // 改地址：清掉旧缓存，按新地址重新拉；没拉到的先沿用旧规则，不打断使用。
+                // 改地址：不先清旧缓存，也不先把新 URL 落库 —— 只有新地址拉取并校验成功
+                // 才持久化新 URL 并强制覆盖缓存；失败时保留原 URL + 旧缓存（只记 lastError），
+                // 否则后续普通 retry 会用新 URL 去比旧缓存版本，可能被版本守卫永久挡住。
                 val renamed = old.name == hostNameOf(old.url)
                 val updated = old.copy(
                     url = trimmed,
                     name = if (renamed) hostNameOf(trimmed) else old.name,
                     lastError = null,
                 )
-                RuleStore.clearCache(ctx, editingId)
                 scope.launch {
+                    val fetched = refresh(updated, forceReplace = true)
+                    val persisted = resolveSubscriptionAfterEdit(old, fetched)
                     val list = withContext(Dispatchers.IO) {
-                        SubscriptionStore.upsert(ctx, updated)
+                        SubscriptionStore.upsert(ctx, persisted)
                     }
-                    val fetched = refresh(updated)
-                    persist(list.map { if (it.id == editingId) fetched else it })
+                    persist(list)
                     onDone()
                 }
             }
@@ -354,3 +431,23 @@ class SubscriptionController(
         }
     }
 }
+
+/**
+ * 修改订阅地址后的落库结果：
+ * - 新地址拉取成功（lastError == null）→ 保存新 URL/名称/新规则元数据；
+ * - 拉取失败 → 保留原订阅（原 URL、名称、版本等），只记录本次检查时间与错误。
+ *   新 URL 不能落库，否则下次普通 retry 会在“新源版本低于旧缓存”时被版本守卫
+ *   一直挡回旧缓存，且用户无法重试新源。
+ */
+internal fun resolveSubscriptionAfterEdit(
+    old: RuleSubscription,
+    fetched: RuleSubscription,
+): RuleSubscription =
+    if (fetched.lastError == null) {
+        fetched
+    } else {
+        old.copy(
+            lastCheckedAt = fetched.lastCheckedAt,
+            lastError = fetched.lastError,
+        )
+    }

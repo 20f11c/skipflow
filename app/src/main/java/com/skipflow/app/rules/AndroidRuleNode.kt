@@ -15,6 +15,8 @@ internal class RuleNodeHandles {
     private val nodes = HashMap<Int, AccessibilityNodeInfo>()
     private val wrappers = IdentityHashMap<AccessibilityNodeInfo, AndroidRuleNode>()
     private var nextId = 1
+    /** 复用临时 Rect，避免单次扫描内为每个节点的 bounds() 反复分配。 */
+    private val scratchRect = Rect()
 
     fun wrap(info: AccessibilityNodeInfo): RuleNode =
         wrappers[info] ?: AndroidRuleNode(info, this).also { wrappers[info] = it }
@@ -28,6 +30,12 @@ internal class RuleNodeHandles {
     }
 
     fun node(id: Int): AccessibilityNodeInfo? = nodes[id]
+
+    fun boundsOf(info: AccessibilityNodeInfo): RuleBounds? = runCatching {
+        scratchRect.setEmpty()
+        info.getBoundsInScreen(scratchRect)
+        RuleBounds(scratchRect.left, scratchRect.top, scratchRect.right, scratchRect.bottom)
+    }.getOrNull()
 }
 
 /**
@@ -173,11 +181,7 @@ private class AndroidRuleNode(
 
     override fun bounds(): RuleBounds? {
         if (!boundsLoaded) {
-            boundsCache = runCatching {
-                val rect = Rect()
-                info.getBoundsInScreen(rect)
-                RuleBounds(rect.left, rect.top, rect.right, rect.bottom)
-            }.getOrNull()
+            boundsCache = handles.boundsOf(info)
             boundsLoaded = true
         }
         return boundsCache
