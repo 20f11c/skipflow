@@ -28,6 +28,8 @@ class SafeRegexTest {
             "(^|\\s)直播中",
             "(最近讲解|讲解中)\\s*丨",
             "查看直播丨",
+            "满\\s*\\d+\\s*可减\\s*\\d",
+            "张\\s*消\\s*费\\s*券",
         )
         officialPatterns.forEach { pattern ->
             assertTrue("应放行官方规则正则: $pattern", SafeRegex.isSafe(pattern))

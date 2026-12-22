@@ -41,6 +41,34 @@ class OfficialRulesAssetTest {
     }
 
     @Test
+    fun officialRuleRegexesSurviveSafetyGuard() {
+        val pkg = pkg("com.ss.android.ugc.aweme.json")
+        assertTrue("官方规则包有被安全正则守卫丢弃的项: ${pkg.warnings}", pkg.warnings.isEmpty())
+        pkg.rules.forEach { rule ->
+            assertTrue("${rule.id} 的正则超过 SafeRegex 限制", SafeRegex.isSafeList(rule.regex))
+        }
+        assertNotNull(
+            "dy-promo-coupon 被安全正则守卫丢弃",
+            pkg.rules.firstOrNull { it.id == "dy-promo-coupon" },
+        )
+    }
+
+    @Test
+    fun douyinPromoCouponMatchesSplitCouponCopy() {
+        val pkg = pkg("com.ss.android.ugc.aweme.json")
+        val rule = pkg.rules.firstOrNull { it.id == "dy-promo-coupon" }
+        assertNotNull("缺少 dy-promo-coupon 规则", rule)
+        val regexes = rule!!.regex.map { Regex(it) }
+        val nodes = List(130) { FakeNode(it) }
+        val body = "视频 ".repeat(80)
+        val text = "$body 送 你 4 张 消 费 券 共 8 7 0 元 870元 满300可减40 去凑单 首页 朋友"
+        assertEquals(
+            RuleActionKind.SWIPE_UP,
+            RuleEvaluator.evaluate(rule, regexes, nodes, text, 1080, 2376)?.action,
+        )
+    }
+
+    @Test
     fun douyinLiveCardIgnoresAuthorAvatarLiveBadge() {
         val pkg = pkg("com.ss.android.ugc.aweme.json")
         val rule = pkg.rules.firstOrNull { it.id == "dy-live-card" }
