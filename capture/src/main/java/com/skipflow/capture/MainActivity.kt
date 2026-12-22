@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
  * 采集器主界面。
  *
  * 核心是那个「悬浮窗」开关：打开后刷目标应用时，
- * 屏幕上会常驻一个小条，看到广告点一下就能标记 ——
+ * 屏幕上会常驻一个小条，点一下就把当前前台的完整节点树复制到剪贴板 ——
  * 不用切回本 App，目标应用保持前台，抓到的节点树就是当时那一屏。
  */
 class MainActivity : ComponentActivity() {
@@ -160,7 +160,7 @@ private fun CaptureApp() {
             Text("无障碍采集", fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "规则自动识别广告并标记；悬浮窗「广告」按钮用于补标规则漏判的广告。",
+                "规则自动识别广告并标记；悬浮窗「复制全部节点」按钮用于复制当前界面节点树。",
                 fontSize = 13.sp,
                 color = Color(0xFF6A6A70),
             )
@@ -248,9 +248,9 @@ private fun CaptureApp() {
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("标注悬浮条", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text("节点复制悬浮条", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "打开后屏幕上有个小条，点「广告」补标当前广告",
+                            "打开后屏幕上有个小条，点「复制全部节点」复制当前界面节点树",
                             fontSize = 12.sp,
                             color = Color(0xFF6A6A70),
                         )
@@ -457,12 +457,10 @@ private fun CaptureApp() {
             Card {
                 Text("怎么用", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
-                Step("1", "开启上面的「标注悬浮条」")
+                Step("1", "开启上面的「节点复制悬浮条」")
                 Step("2", "打开目标应用，正常刷")
-                Step("3", "看到广告点悬浮条上的「广告」；规则漏判时用它补标，前后时间窗内同文本自动快照会回填")
-                Step("4", "边框转一圈 = 正在抓；震两下 = 已标记；震一下长的 = 没抓到")
-                Step("5", "拖动可以挪位置，长按收起悬浮条")
-                Step("6", "标错了点下面的「撤销上一条」，会追加修订记录")
+                Step("3", "需要节点信息时点悬浮条上的「复制全部节点」，完整 JSON 会写入剪贴板")
+                Step("4", "拖动可以挪位置，长按收起悬浮条")
             }
 
             Spacer(Modifier.height(12.dp))

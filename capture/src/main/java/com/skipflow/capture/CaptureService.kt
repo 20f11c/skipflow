@@ -1,6 +1,9 @@
 package com.skipflow.capture
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -44,6 +47,7 @@ class CaptureService : AccessibilityService() {
         private const val IDLE_TIMEOUT_MS = 60_000L
         private const val POLL_AFTER_FAILURE_MS = 2_000L
         private const val SERVICE_VERSION = "1.2.0"
+        private const val COPY_NODES_LABEL = "copy_nodes"
 
         @Volatile var enabled: Boolean = false
             private set
@@ -783,6 +787,25 @@ class CaptureService : AccessibilityService() {
      */
     fun captureAndMark(callback: (MarkResult) -> Unit) = captureAndMark(Labels.AD, callback)
 
+    /** 只抓当前节点树并复制到剪贴板，不落盘、不写标签。 */
+    fun captureAndCopyNodes(callback: (MarkResult) -> Unit) {
+        val token: Long
+        synchronized(manualLock) {
+            token = nextManualToken++
+            waiters[token] = ManualWaiter(token, COPY_NODES_LABEL, callback)
+        }
+        val now = SystemClock.elapsedRealtime()
+        val accepted = runCatching {
+            scheduler.enqueueManual(now, COPY_NODES_LABEL, token, pkg = null, sceneId = null, generation = 0L)
+        }.getOrDefault(false)
+        if (!accepted) {
+            synchronized(manualLock) { waiters.remove(token) }
+            callback(MarkResult(false, 0, "复制请求过多，请稍后重试"))
+            return
+        }
+        scheduleWake()
+    }
+
     fun captureAndMark(label: String, callback: (MarkResult) -> Unit) {
         if (label !in setOf(Labels.AD, Labels.NOT_AD, Labels.UNCERTAIN)) {
             callback(MarkResult(false, 0, "未知的标注结果"))
@@ -813,6 +836,10 @@ class CaptureService : AccessibilityService() {
         val waiter = synchronized(manualLock) { waiters.remove(task.manualToken ?: -1L) }
         if (waiter == null) {
             scheduler.finishTask(task.taskId)
+            return
+        }
+        if (waiter.label == COPY_NODES_LABEL) {
+            executeCopyNodes(task, waiter)
             return
         }
         val decision = try {
@@ -991,6 +1018,73 @@ class CaptureService : AccessibilityService() {
         tasks.filter { it.kind == TaskKind.MANUAL }.forEach { task ->
             val waiter = synchronized(manualLock) { waiters.remove(task.manualToken ?: -1L) } ?: return@forEach
             runCatching { waiter.callback(MarkResult(false, 0, detail)) }
+        }
+    }
+
+    /** 复制全部节点 JSON 到剪贴板：走同一套抓树，但不保存快照、不写标签。 */
+    private fun executeCopyNodes(task: CollectionTask, waiter: ManualWaiter) {
+        val decision = try {
+            checkEligibility(task)
+        } catch (t: Throwable) {
+            EligibilityDecision(EligibilityResult.SERVICE_UNAVAILABLE, null, "permission_or_context_lost")
+        }
+        if (decision.result != EligibilityResult.ELIGIBLE) {
+            waiter.callback(MarkResult(false, 0, manualRejectDetail(decision.result)))
+            scheduler.finishTask(task.taskId)
+            return
+        }
+        val pkg = decision.pkg!!
+        val generation = synchronized(stateLock) { runtime.generation }
+        if (SystemClock.elapsedRealtime() > task.deadlineElapsedMs) {
+            waiter.callback(MarkResult(false, 0, "读取超时，请重试"))
+            scheduler.finishTask(task.taskId)
+            return
+        }
+        scheduler.markEvaluating(task.taskId)
+        var roots: WindowRoots? = null
+        try {
+            roots = collectRoots(pkg)
+            if (roots.evidence?.isUsableRootSet(pkg) != true || roots.roots.isEmpty()) {
+                waiter.callback(MarkResult(false, 0, "未读取到节点"))
+                scheduler.finishTask(task.taskId)
+                return
+            }
+            val draft = Capture.buildDraft(
+                this, roots.roots, pkg,
+                cancelled = { task.cancelled || scheduler.currentTask()?.taskId != task.taskId },
+                deadlineElapsedMs = task.deadlineElapsedMs,
+            )
+            if (draft == null) {
+                waiter.callback(MarkResult(false, 0, "读取节点失败，请重试"))
+                scheduler.finishTask(task.taskId)
+                return
+            }
+            val sceneIdNow = synchronized(stateLock) { runtime.scene?.id }
+            val valid = if (sceneIdNow != null) {
+                isContextStillValid(task, pkg, sceneIdNow, generation)
+            } else {
+                !task.cancelled && !scheduler.isStopped() &&
+                    foregroundEvidence()?.active?.rootPackage == pkg
+            }
+            if (!valid) {
+                waiter.callback(MarkResult(false, draft.nodes.length(), "采集期间上下文已变化，请重试"))
+                scheduler.finishTask(task.taskId)
+                return
+            }
+            val json = draft.nodes.toString(2)
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            if (cm == null) {
+                waiter.callback(MarkResult(false, draft.nodes.length(), "剪贴板不可用"))
+            } else {
+                cm.setPrimaryClip(ClipData.newPlainText("skipflow-nodes", json))
+                waiter.callback(MarkResult(true, draft.nodes.length(), "已复制 ${draft.nodes.length()} 节点"))
+            }
+            scheduler.finishTask(task.taskId)
+        } catch (t: Throwable) {
+            waiter.callback(MarkResult(false, 0, "抓取失败：${t.javaClass.simpleName}"))
+            scheduler.finishTask(task.taskId)
+        } finally {
+            roots?.roots?.forEach { runCatching { it.recycle() } }
         }
     }
 
