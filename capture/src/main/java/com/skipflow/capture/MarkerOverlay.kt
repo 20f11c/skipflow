@@ -54,7 +54,9 @@ object MarkerOverlay {
                 cornerRadius = dp(14f).toFloat()
                 setColor(Color.parseColor("#334DA3FF"))
             }
-            isClickable = true
+            // 不要让子 TextView 消费触摸：点击/拖动/长按统一由外层 pill 的 OnTouchListener 处理。
+            isClickable = false
+            isFocusable = false
         }
 
         val pill = FrameLayout(ctx).apply {
