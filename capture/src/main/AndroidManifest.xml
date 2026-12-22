@@ -4,6 +4,11 @@
     <!-- 悬浮窗：在任意应用上点一下复制全部节点 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Android 9 及以下写公共下载目录才需要，10 起走 MediaStore 不要这个权限 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
     <!-- 应用内更新：检查 GitHub Release 需要联网 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 安装 APK：最后一步系统安装器仍会要用户确认 -->

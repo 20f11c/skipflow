@@ -183,7 +183,7 @@ object MarkerOverlay {
         svc.captureAndCopyNodes { result ->
             v.post {
                 busy = false
-                copyButton?.text = if (result.ok) "已复制 ${result.nodes} 节点" else "失败"
+                copyButton?.text = if (result.ok) "已保存 ${result.nodes} 节点" else "失败"
                 Toast.makeText(v.context, result.detail, Toast.LENGTH_SHORT).show()
                 setEnabled(true)
                 resetTask?.let { v.removeCallbacks(it) }
