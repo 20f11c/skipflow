@@ -4,6 +4,11 @@
     <!-- 悬浮窗：在任意应用上点一下复制全部节点 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- 应用内更新：检查 GitHub Release 需要联网 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 安装 APK：最后一步系统安装器仍会要用户确认 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:allowBackup="false"
         android:icon="@android:drawable/ic_menu_view"
@@ -34,5 +39,16 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <!-- 应用内更新下载的 APK 通过这里交给系统安装器 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

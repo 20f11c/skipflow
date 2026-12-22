@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
@@ -29,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,10 +39,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * 极简采集器主界面：无障碍服务开关 + 「复制全部节点」悬浮条开关。
+ * 极简采集器主界面：无障碍服务开关 + 「复制全部节点」悬浮条开关 + 应用内更新。
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,8 +61,39 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Screen() {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var connected by remember { mutableStateOf(CaptureService.instance != null) }
     var overlayOn by remember { mutableStateOf(MarkerOverlay.isShowing()) }
+
+    // 更新检查状态
+    var checking by remember { mutableStateOf(false) }
+    var downloadState by remember { mutableStateOf<Updater.Result?>(null) }
+    var pendingUpdate by remember { mutableStateOf<Updater.Release?>(null) }
+
+    fun startDownload(rel: Updater.Release) {
+        downloadState = Updater.Result.Progress(0, -1)
+        // download() 在 IO 线程回调，Compose state 必须回主线程改
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                Updater.download(ctx, rel) { r ->
+                    main.post {
+                        downloadState = r
+                        if (r is Updater.Result.Done) Updater.install(ctx, r.uri)
+                    }
+                }
+            }
+        }
+    }
+
+    // 启动检查更新：每次打开都查（10 分钟内重复启动跳过），只提示不自动装。
+    LaunchedEffect(Unit) {
+        if (Updater.shouldAutoCheck(ctx)) {
+            val rel = withContext(Dispatchers.IO) { Updater.check(ctx) }
+            Updater.markChecked(ctx)
+            if (rel != null) pendingUpdate = rel
+        }
+    }
 
     // 每秒刷新服务连接状态和悬浮条状态
     LaunchedEffect(Unit) {
@@ -168,10 +204,88 @@ private fun Screen() {
             )
         }
         Spacer(Modifier.height(14.dp))
+
+        // —— 采集器自身更新 ——
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White, RoundedCornerShape(14.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("检查更新", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    when (val st = downloadState) {
+                        is Updater.Result.Progress -> {
+                            val pct = if (st.total > 0) {
+                                " ${st.downloaded * 100 / st.total}%"
+                            } else ""
+                            "下载中$pct · ${formatBytes(st.downloaded)}"
+                        }
+                        is Updater.Result.Done -> "下载完成，正在安装"
+                        is Updater.Result.Failed -> "失败：${st.reason}"
+                        null -> when {
+                            checking -> "检查中…"
+                            pendingUpdate != null ->
+                                "有新版本 ${pendingUpdate?.versionName}，点击更新"
+                            else -> "采集器版本 ${BuildConfig.VERSION_NAME}"
+                        }
+                    },
+                    fontSize = 12.sp,
+                    color = Color(0xFF6A6A70),
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    if (downloadState is Updater.Result.Progress) {
+                        Updater.cancel()
+                        downloadState = null
+                        return@OutlinedButton
+                    }
+                    // 启动时已经查到新版本就直接用，避免点一下又白等一轮网络
+                    val known = pendingUpdate
+                    if (known != null) {
+                        pendingUpdate = null
+                        startDownload(known)
+                        return@OutlinedButton
+                    }
+                    checking = true
+                    downloadState = null
+                    scope.launch {
+                        val rel = withContext(Dispatchers.IO) { Updater.check(ctx) }
+                        checking = false
+                        if (rel == null) {
+                            android.widget.Toast.makeText(
+                                ctx, "已是最新版 ${BuildConfig.VERSION_NAME}",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            startDownload(rel)
+                        }
+                    }
+                },
+                enabled = !checking,
+            ) {
+                Text(
+                    if (downloadState is Updater.Result.Progress) "取消" else "检查更新",
+                    fontSize = 13.sp,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
         Text(
             "还需在系统「无障碍」中开启本服务，悬浮条才能读取节点树。",
             fontSize = 12.sp,
             color = Color(0xFF6A6A70),
         )
     }
+}
+
+private fun formatBytes(b: Long): String = when {
+    b <= 0 -> "0 KB"
+    b < 1024 -> "$b B"
+    b < 1024 * 1024 -> "${b / 1024} KB"
+    else -> String.format("%.1f MB", b / 1024.0 / 1024.0)
 }
