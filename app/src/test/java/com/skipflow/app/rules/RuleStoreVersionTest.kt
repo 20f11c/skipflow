@@ -33,6 +33,15 @@ class RuleStoreVersionTest {
     }
 
     @Test
+    fun builtInPatchVersionBeatsStaleCache() {
+        // 引擎执行路径必须用这条语义：缓存 2026.12.22、APK 内置 2026.12.22.1 时，
+        // 必须选内置的新规则，否则新加的规则永远被旧缓存盖住（本次「没效果」的根因）。
+        val cached = pkg("2026.12.22")
+        val builtIn = pkg("2026.12.22.1")
+        assertEquals("2026.12.22.1", RuleStore.preferNewerLocal(cached, builtIn)?.version)
+    }
+
+    @Test
     fun newerRemoteAlwaysReportsUpdate() {
         assertTrue(
             shouldReportRemoteUpdate(

@@ -498,10 +498,17 @@ object RuleEngine {
         runCatching {
             for (sub in SubscriptionStore.load(ctx)) {
                 if (!sub.enabled) continue
-                // 缓存优先；官方源还没拉过时用打包进 APK 的那份，保证首启可用
-                val pkg = RuleStore.cached(ctx, sub.id)
-                    ?: (if (sub.id in RuleStore.OFFICIAL_IDS) RuleStore.builtIn(ctx, sub.id) else null)
-                    ?: continue
+                // 与 SubscriptionController.bootstrap 用同一套选择逻辑：取磁盘缓存与
+                // APK 内置里版本较新的那份。原来这里只做「缓存优先」，导致 APK 内置了
+                // 更高版本的新规则时，磁盘旧缓存仍然盖住它 —— 新规则永远不生效，
+                // 且 UI（走 bootstrap）显示新版、引擎执行旧版，行为不一致。
+                val cached = RuleStore.cached(ctx, sub.id)
+                val builtIn = if (sub.id in RuleStore.OFFICIAL_IDS) {
+                    RuleStore.builtIn(ctx, sub.id)
+                } else {
+                    null
+                }
+                val pkg = RuleStore.preferNewerLocal(cached, builtIn) ?: continue
                 if (!versionAtLeast(pkg.minAppVersion)) continue
                 // 本地包名授权：远程规则不能自我授权操作某个 App。
                 // 未授权的包名在编译期整条丢弃，第三方源无法靠规则内容越过（Kimi优化方案 §3.1）。
