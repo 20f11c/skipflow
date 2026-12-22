@@ -80,10 +80,10 @@ class SafeRegexTest {
     fun enforcesPatternLengthCountAndQuantifierLimits() {
         assertTrue(SafeRegex.isSafe("a".repeat(256)))
         assertFalse(SafeRegex.isSafe("a".repeat(257)))
-        assertTrue(SafeRegex.isSafeList(List(8) { "a" }))
-        assertFalse(SafeRegex.isSafeList(List(9) { "a" }))
-        // 四个互不重叠的量词允许，第五个超限。
-        assertTrue(SafeRegex.isSafe("a+b*c?d{2}"))
-        assertFalse(SafeRegex.isSafe("a+b*c?d{2}e+"))
+        assertTrue(SafeRegex.isSafeList(List(16) { "a" }))
+        assertFalse(SafeRegex.isSafeList(List(17) { "a" }))
+        // 六个互不重叠的量词允许，第七个超限。
+        assertTrue(SafeRegex.isSafe("a+b*c?d{2}e+f?"))
+        assertFalse(SafeRegex.isSafe("a+b*c?d{2}e+f?g+"))
     }
 }

@@ -137,7 +137,8 @@ object RuleParser {
 
         val regexes = anchor.textList("regex")
         if (!SafeRegex.isSafeList(regexes)) {
-            warnings += "$id: 正则数量、长度或复杂度超过安全限制，整条已丢弃"
+            warnings += "$id: 正则超过安全限制（最多 ${SafeRegex.MAX_PATTERNS} 条，单条最多 " +
+                "${SafeRegex.MAX_PATTERN_LENGTH} 字符、${SafeRegex.MAX_QUANTIFIERS} 个量词），整条已丢弃"
             return null
         }
         // 这里先试编译：坏正则会静默地让规则永不命中，不如丢掉并告诉用户是哪条。

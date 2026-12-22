@@ -19,10 +19,10 @@ package com.skipflow.app.rules
  * All patterns shipped in the official rule packages are covered by tests.
  */
 object SafeRegex {
-    private const val MAX_PATTERN_LENGTH = 256
-    private const val MAX_PATTERNS = 8
-    private const val MAX_QUANTIFIERS = 4
-    private const val MAX_REPEAT = 32
+    const val MAX_PATTERN_LENGTH = 256
+    const val MAX_PATTERNS = 16
+    const val MAX_QUANTIFIERS = 6
+    const val MAX_REPEAT = 32
 
     /** Backreferences, lookarounds, atomic groups and non-capturing groups. */
     private val FORBIDDEN = Regex("\\\\[1-9]|\\(\\?[=!<:]|\\(\\?>")
