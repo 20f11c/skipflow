@@ -25,6 +25,11 @@ class RuleSignatureTest {
     private val rotatedSig =
         "MEUCIQDF0VRko9/0qkp61UzXJhCl5GWUgUR2kAUIQH2U9srNkgIgUPrxM7iH+lmeocagZUzpdBD1zlodM8/DGjFMfpll/GQ="
 
+    /** 仓库 Secret RULE_SIGNING_KEY（2026-12-22 轮换私钥）签发的测试向量。 */
+    private val secretKeyMessage = "skipflow-rule-signature-test-vector-v3"
+    private val secretKeySig =
+        "MEUCIHYhyGg35Z3wBy5MauB8ntW1WifE4todVE93OnFM9aaJAiEA8+LPLlYR/RDfgsKlOKNVBkIfqZ/gzIPRzdkVc10LQOA="
+
     @Test
     fun validSignatureVerifies() {
         assertTrue(RuleSignature.verifyOfficial(validMessage, validSig))
@@ -62,5 +67,16 @@ class RuleSignatureTest {
     @Test
     fun rotatedKeySignatureRejectsTamperedMessage() {
         assertFalse(RuleSignature.verifyOfficial(rotatedMessage + "-tampered", rotatedSig))
+    }
+
+    @Test
+    fun repoSecretKeyVerifies() {
+        // 代码内置的新公钥必须与仓库 Secret 里的私钥配对，否则重签的规则会被全部拒收。
+        assertTrue(RuleSignature.verifyOfficial(secretKeyMessage, secretKeySig))
+    }
+
+    @Test
+    fun repoSecretKeyRejectsTamperedMessage() {
+        assertFalse(RuleSignature.verifyOfficial(secretKeyMessage + "-tampered", secretKeySig))
     }
 }

@@ -31,6 +31,15 @@ enum class RuleTrust {
  */
 object RuleSignature {
 
+    /**
+     * 2026-12-22 轮换后的官方验签公钥（ECDSA P-256，SPKI DER）。
+     * 旧私钥丢失后重新签发，配套私钥存于仓库 Secret RULE_SIGNING_KEY。
+     * 排在首位：新规则用它验签，历史规则继续用下面两把旧公钥校验。
+     */
+    private const val NEW_OFFICIAL_PUB_DER_B64 =
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhBxNyaczV3JafKWvSIFtvopll2pmrUMHbyQoXi74DWo4eVys" +
+            "FzesbIAw3DI19aAKmRTXkYYS0xUagUiYSROJ/Q=="
+
     /** 官方验签公钥（ECDSA P-256，SPKI DER）。与发布端私钥配对。 */
     private const val OFFICIAL_PUB_DER_B64 =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPVBBUnmj0u8rRPwR2x3UD2bRQLMcuhEML4jef4aa" +
@@ -49,7 +58,7 @@ object RuleSignature {
             "ZpAG3PJPLfEqRCVlyThKOFOiPxvFKCJUkEWl6YaKs2qDMAtLMgsQ=="
 
     private val officialKeys: List<PublicKey> by lazy {
-        listOf(OFFICIAL_PUB_DER_B64, LEGACY_OFFICIAL_PUB_DER_B64).mapNotNull { encoded ->
+        listOf(NEW_OFFICIAL_PUB_DER_B64, OFFICIAL_PUB_DER_B64, LEGACY_OFFICIAL_PUB_DER_B64).mapNotNull { encoded ->
             runCatching {
                 KeyFactory.getInstance("EC")
                     .generatePublic(X509EncodedKeySpec(decodeBase64(encoded)))

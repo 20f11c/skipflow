@@ -47,7 +47,7 @@ Android 的自动化边界一直卡在「其它 App 的界面碰不到」。无�
 | 应用 | 包名 | 规则包 | 版本 | 覆盖场景 |
 |---|---|---|---|---|
 | 红果免费短剧 | `com.phoenix.read` | [rules/com.phoenix.read.json](rules/com.phoenix.read.json) | `2026.12.20` | 片尾自动上滑下一集；开屏 / 插屏 / 信息流广告、消费券浮层、直播带货卡划过 |
-| 抖音 | `com.ss.android.ugc.aweme` | [rules/com.ss.android.ugc.aweme.json](rules/com.ss.android.ugc.aweme.json) | `2026.12.22` | 信息流广告、搜索推广广告、带货视频、直播推荐卡上滑划过（两个开关默认打开：「划走直播推荐」「划走带货视频」） |
+| 抖音 | `com.ss.android.ugc.aweme` | [rules/com.ss.android.ugc.aweme.json](rules/com.ss.android.ugc.aweme.json) | `2026.12.22.1` | 信息流广告、搜索推广广告、带货视频、直播推荐卡上滑划过（两个开关默认打开：「划走直播推荐」「划走带货视频」） |
 
 - 抖音的两个开关可在「订阅 → 详情」里单独关闭；自己点进直播间看的时候怕被划走，关掉「划走直播推荐」即可。
 - 表里没有的应用就没有官方规则：引擎不认应用名，只认「节点树 + 规则包」，自己写一份对应的 JSON 就能接（包名由规则包里的 `package` 决定）。
