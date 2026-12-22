@@ -48,6 +48,7 @@ import com.skipflow.app.ui.components.source.isOfficialSource
 import com.skipflow.app.ui.components.source.isSourceFailed
 import com.skipflow.app.ui.components.source.sourceMetaLong
 import com.skipflow.app.ui.components.source.sourceMetaShort
+import com.skipflow.app.ui.components.source.sourceWarningCount
 import com.skipflow.app.ui.kit.Chevron
 import com.skipflow.app.ui.kit.ClickableToggle
 import com.skipflow.app.ui.kit.Divider
@@ -74,9 +75,11 @@ internal fun FeaturedSourceCard(
     val ctx = LocalContext.current
     val failed = isSourceFailed(sub)
     val official = isOfficialSource(sub)
+    val warningCount = sourceWarningCount(pkg)
     val stateText = when {
         !sub.enabled -> stringResource(R.string.source_disabled)
         failed -> stringResource(R.string.source_update_failed)
+        warningCount > 0 -> stringResource(R.string.source_active_with_warnings, warningCount)
         official -> stringResource(R.string.source_active_official)
         else -> stringResource(R.string.source_active_third_party)
     }
@@ -110,6 +113,7 @@ internal fun FeaturedSourceCard(
                         color = when {
                             !sub.enabled -> Color.White.copy(alpha = 0.45f)
                             failed -> Color(0xFFFFB45E)
+                            warningCount > 0 -> Color(0xFFFFB45E)
                             else -> p.brandGradientEnd
                         },
                         size = 6.dp,
@@ -135,6 +139,16 @@ internal fun FeaturedSourceCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (warningCount > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = pkg?.warnings?.firstOrNull().orEmpty(),
+                style = AppType.caption,
+                color = Color(0xFFFFB45E),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (failed) {
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -252,6 +266,7 @@ internal fun SmallSourceTile(
     val shape = AppShape.tile
     val official = isOfficialSource(sub)
     val failed = isSourceFailed(sub)
+    val warningCount = sourceWarningCount(pkg)
     val chipText: String
     val chipFg: Color
     val chipBg: Color
@@ -265,6 +280,11 @@ internal fun SmallSourceTile(
             chipText = stringResource(R.string.source_update_failed)
             chipFg = p.danger
             chipBg = p.dangerSoft
+        }
+        warningCount > 0 -> {
+            chipText = stringResource(R.string.source_rule_warnings, warningCount)
+            chipFg = p.warn
+            chipBg = p.warnSoft
         }
         pendingVersion != null -> {
             chipText = stringResource(R.string.source_update_to, pendingVersion.orEmpty())
@@ -331,7 +351,7 @@ internal fun SmallSourceTile(
                 .clip(RoundedCornerShape(50))
                 .background(chipBg)
                 .then(
-                    if (pendingVersion != null && sub.enabled && !failed) {
+                    if (pendingVersion != null && sub.enabled && !failed && warningCount == 0) {
                         Modifier.clickable(role = Role.Button, onClick = onUpdate)
                     } else {
                         Modifier

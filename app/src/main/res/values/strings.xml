@@ -22,6 +22,7 @@
     <string name="subscribe_all">全部</string>
     <string name="subscribe_no_records">还没有检查记录</string>
     <string name="subscribe_no_rules_loaded">未加载规则</string>
+    <string name="subscribe_rule_warnings_notice">%1$d 条规则因安全限制被丢弃，点开对应来源查看</string>
     <string name="source_disabled">已停用</string>
     <string name="source_update_failed">更新失败</string>
     <string name="source_active_official">生效中 · 官方规则</string>
@@ -33,6 +34,9 @@
     <string name="source_update_to">更新到 v%1$s</string>
     <string name="source_official">官方规则</string>
     <string name="source_third_party">第三方规则</string>
+    <string name="source_active_with_warnings">生效中 · %1$d 条规则被丢弃</string>
+    <string name="source_rule_warnings">%1$d 条规则被丢弃</string>
+    <string name="source_rule_warnings_short">%1$d 条失效</string>
     <string name="source_disabled_count">已停用 (%1$d)</string>
     <string name="common_collapse">收起</string>
     <string name="common_expand">展开</string>

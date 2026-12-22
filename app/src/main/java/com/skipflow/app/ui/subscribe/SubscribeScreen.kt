@@ -36,9 +36,11 @@ import com.skipflow.app.ui.components.source.isOfficialSource
 import com.skipflow.app.ui.kit.CircleIconButton
 import com.skipflow.app.ui.kit.Dot
 import com.skipflow.app.ui.kit.PrimaryButton
+import com.skipflow.app.ui.kit.Tone
 import com.skipflow.app.ui.kit.V3Card
 import com.skipflow.app.ui.kit.V3Container
 import com.skipflow.app.ui.kit.V3Footnote
+import com.skipflow.app.ui.kit.V3Notice
 import com.skipflow.app.ui.kit.V3SectionLabel
 import com.skipflow.app.ui.theme.AppShape
 import com.skipflow.app.ui.theme.AppType
@@ -74,6 +76,7 @@ fun SubscribeScreen(
     val p = LocalPalette.current
     val enabledCount = subscriptions.count { it.enabled }
     val total = subscriptions.size
+    val warningsTotal = subscriptions.sumOf { packages[it.id]?.warnings?.size ?: 0 }
 
     if (subscriptions.isEmpty()) {
         V3Container(bottomInset = bottomInset) {
@@ -195,6 +198,13 @@ fun SubscribeScreen(
             }
         }
         Spacer(Modifier.height(14.dp))
+        if (warningsTotal > 0) {
+            V3Notice(
+                text = stringResource(R.string.subscribe_rule_warnings_notice, warningsTotal),
+                tone = Tone.Danger,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
 
         // 置顶 / 第一个生效来源
         FeaturedSourceCard(

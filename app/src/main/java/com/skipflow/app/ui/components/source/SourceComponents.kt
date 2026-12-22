@@ -48,6 +48,8 @@ internal fun sourceVersion(sub: RuleSubscription, pkg: RulePackage?): String? =
 internal fun sourceRuleCount(sub: RuleSubscription, pkg: RulePackage?): Int =
     pkg?.rules?.size ?: sub.ruleCount
 
+internal fun sourceWarningCount(pkg: RulePackage?): Int = pkg?.warnings?.size ?: 0
+
 internal fun sourceMetaLong(ctx: Context, sub: RuleSubscription, pkg: RulePackage?): String {
     val version = sourceVersion(sub, pkg)
     val rules = sourceRuleCount(sub, pkg)
@@ -70,7 +72,9 @@ internal fun sourceMetaLong(ctx: Context, sub: RuleSubscription, pkg: RulePackag
 internal fun sourceMetaShort(ctx: Context, sub: RuleSubscription, pkg: RulePackage?): String {
     val version = sourceVersion(sub, pkg)
     val rules = sourceRuleCount(sub, pkg)
+    val warnings = sourceWarningCount(pkg)
     return listOfNotNull(
+        if (warnings > 0) ctx.getString(R.string.source_rule_warnings_short, warnings) else null,
         version?.let { "v$it" },
         if (rules > 0) ctx.getString(R.string.source_meta_rules_short, rules) else null,
         if (sub.lastCheckedAt > 0L) relativeTime(sub.lastCheckedAt) else null,
@@ -90,6 +94,7 @@ internal fun CompactSourceRow(
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val failed = isSourceFailed(sub)
+    val warningCount = sourceWarningCount(pkg)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -114,6 +119,7 @@ internal fun CompactSourceRow(
                     color = when {
                         !sub.enabled -> p.track
                         failed -> p.danger
+                        warningCount > 0 -> p.warn
                         else -> p.success
                     },
                     size = 5.dp,
