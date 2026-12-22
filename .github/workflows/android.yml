@@ -225,6 +225,14 @@ jobs:
               --notes "$BODY" \
               --prerelease
           else
+            # 保留采集器发布流程写入的 capture-version/capture-code 行，
+            # 否则整段 body 覆盖会把采集器的更新标记冲掉，采集器检查更新就失效。
+            CAP=$(gh release view "$TAG" --json body -q .body | grep -E '^(capture-version|capture-code):' || true)
+            if [ -n "$CAP" ]; then
+              BODY="${BODY}
+
+          ${CAP}"
+            fi
             gh release edit "$TAG" --notes "$BODY"
           fi
           gh release upload "$TAG" app/build/outputs/apk/debug/*.apk --clobber
