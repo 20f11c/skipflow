@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SkipFlow Capture</string>
-    <string name="accessibility_service_desc">采集目标应用的界面节点树，写入本机文件用于分析。只读取界面内容，不执行点击、滑动，也不截图。</string>
+    <string name="accessibility_service_desc">点悬浮条时读取当前界面的无障碍节点树并复制到剪贴板。只读取界面内容，不执行点击、滑动，不截图，不保存文件。</string>
 </resources>

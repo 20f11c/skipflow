@@ -1,28 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-    </queries>
-
-    <!-- 悬浮窗：刷目标应用时点一下标记，不用切回本 App -->
+    <!-- 悬浮窗：在任意应用上点一下复制全部节点 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-
-    <!-- 触感反馈：按下 / 成功 / 失败三种震动节奏 -->
-    <uses-permission android:name="android.permission.VIBRATE" />
-
-    <!-- Android 9 及以下写公共下载目录才需要，10 起走 MediaStore 不要这个权限 -->
-    <uses-permission
-        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
-
-    <!-- 应用内更新：检查 GitHub Release 需要联网 -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 安装 APK：最后一步系统安装器仍会要用户确认 -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -41,10 +21,7 @@
             </intent-filter>
         </activity>
 
-        <!--
-          采集服务：只读节点树，不执行手势、不截图。
-          配置里的 flagIncludeNotImportantViews 是抓广告节点的前提，见 xml 注释。
-        -->
+        <!-- 只读节点树，不执行手势、不截图、不落盘 -->
         <service
             android:name=".CaptureService"
             android:exported="true"
@@ -57,16 +34,5 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
-
-        <!-- 应用内更新下载的 APK 通过这里交给系统安装器 -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
     </application>
 </manifest>
