@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,14 +15,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,9 +37,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /**
- * 极简采集器主界面：只控制「复制全部节点」悬浮条。
+ * 极简采集器主界面：无障碍服务开关 + 「复制全部节点」悬浮条开关。
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,7 +56,18 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Screen() {
     val ctx = LocalContext.current
+    var connected by remember { mutableStateOf(CaptureService.instance != null) }
     var overlayOn by remember { mutableStateOf(MarkerOverlay.isShowing()) }
+
+    // 每秒刷新服务连接状态和悬浮条状态
+    LaunchedEffect(Unit) {
+        while (true) {
+            connected = CaptureService.instance != null
+            overlayOn = MarkerOverlay.isShowing()
+            delay(1_000L)
+        }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -59,14 +75,59 @@ private fun Screen() {
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
     ) {
-        Text("节点复制悬浮条", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("节点复制", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Text(
-            "打开悬浮条后，在任意应用点一下即可把当前界面的完整无障碍节点树复制到剪贴板。",
+            "开启无障碍服务与悬浮条后，在任意应用点一下即可把当前界面的完整无障碍节点树复制到剪贴板。",
             fontSize = 13.sp,
             color = Color(0xFF6A6A70),
         )
         Spacer(Modifier.height(18.dp))
+
+        // —— 无障碍服务状态 ——
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White, RoundedCornerShape(14.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(10.dp).background(
+                    if (connected) Color(0xFF1E7B34) else Color(0xFFD1D1D6),
+                    RoundedCornerShape(50),
+                ),
+            )
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(
+                    if (connected) "无障碍服务已连接" else "无障碍服务未连接",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (connected) "可以开始复制节点了" else "先到系统无障碍里开启本应用",
+                    fontSize = 12.sp,
+                    color = Color(0xFF6A6A70),
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        // —— 开启无障碍入口 ——
+        if (!connected) {
+            Button(
+                onClick = {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text("去开启无障碍服务", fontSize = 16.sp) }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // —— 悬浮条开关 ——
         Row(
             Modifier
                 .fillMaxWidth()
@@ -75,7 +136,7 @@ private fun Screen() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("悬浮条", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("复制全部节点悬浮条", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Text(
                     "打开后屏幕上出现「复制全部节点」按钮；拖动可挪位置，长按收起",
                     fontSize = 12.sp,
@@ -108,7 +169,7 @@ private fun Screen() {
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            "还需要在系统「无障碍」中开启本服务，悬浮条才能读取节点树。",
+            "还需在系统「无障碍」中开启本服务，悬浮条才能读取节点树。",
             fontSize = 12.sp,
             color = Color(0xFF6A6A70),
         )
