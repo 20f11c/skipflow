@@ -30,8 +30,8 @@ val RELEASE_VERSION_CODE = 11
  * 装在一起不会冲突，所以版本号不需要靠 -debug 后缀区分 —— 那样只会让
  * 设置页和更新提示里的版本号又长又难看。两条线各自独立递增即可。
  */
-val DEBUG_VERSION_NAME = "1.1.30"
-val DEBUG_VERSION_CODE = 39
+val DEBUG_VERSION_NAME = "1.1.31"
+val DEBUG_VERSION_CODE = 40
 
 /**
  * 正式版签名配置。凭据放 `keystore.properties`（已 gitignore，**必须自行备份**：
