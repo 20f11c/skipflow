@@ -1,0 +1,65 @@
+name: Publish rules
+
+# 规则专用发布流程：main 上推规则时只重签 + 校验，不编译 APK、不发 Release。
+# 官方规则源 URL 指向 main 分支的 rules/*.json，推到这里即完成规则热更新。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'rules/*.json'
+      - 'rules/*.sig'
+      - 'app/src/main/assets/rules/*.json'
+      - 'app/src/main/assets/rules/*.sig'
+      - 'README.md'
+      - 'site/index.html'
+      - 'scripts/check_rule_versions.py'
+      - '.github/workflows/rules-publish.yml'
+      - '.github/workflows/rule-version-check.yml'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rules-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Sign rules with official key
+        env:
+          RULE_SIGNING_KEY: ${{ secrets.RULE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet cryptography
+          python3 scripts/sign_rules.py
+
+      - name: Verify rule assets, signatures and version references
+        run: |
+          set -euo pipefail
+          for name in com.phoenix.read.json com.ss.android.ugc.aweme.json; do
+            cmp "rules/$name" "app/src/main/assets/rules/$name"
+            cmp "rules/$name.sig" "app/src/main/assets/rules/$name.sig"
+            test -s "rules/$name.sig"
+          done
+          python3 scripts/check_rule_versions.py
+
+      - name: Commit re-signed sidecars
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet -- 'rules/*.sig' 'app/src/main/assets/rules/*.sig'; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add rules/*.sig app/src/main/assets/rules/*.sig
+            git commit -m "chore: auto-sign published rules [skip ci]"
+            git push origin HEAD:main
+          fi

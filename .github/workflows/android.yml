@@ -22,7 +22,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 纯规则推送（main 上只改规则/签名/版本引用）走 rules-publish.yml，
+  # 不编译 APK、不发布 Release，避免规则热更新触发正式版发版。
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "push" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" 2>/dev/null || git show --pretty="" --name-only "$GITHUB_SHA")
+          RULE_ONLY=$(echo "$CHANGED" | grep -vE '^(rules/|app/src/main/assets/rules/|README\.md|site/index\.html|scripts/check_rule_versions\.py|\.github/workflows/(rules-publish|rule-version-check)\.yml)$' || true)
+          if [ -z "$RULE_ONLY" ]; then
+            echo "纯规则推送，跳过 APK 编译与发版"
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: gate
+    if: needs.gate.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
