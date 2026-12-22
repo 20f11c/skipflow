@@ -142,11 +142,12 @@ class RuleParserTest {
 
     @Test
     fun unsafeRegexRuleIsDroppedWithWarning() {
+        val tooManyRegexes = (1..17).joinToString(",") { "\"a\"" }
         val raw = packageJson(
             listOf(
                 rule("ok", anchor = """{"any":["广告"]}"""),
                 rule("nested", anchor = """{"regex":["(a+)+$"]}"""),
-                rule("tooMany", anchor = """{"regex":["a","b","c","d","e","f","g","h","i"]}"""),
+                rule("tooMany", anchor = """{"regex":[$tooManyRegexes]}"""),
             ).joinToString(","),
         )
         val pkg = RuleParser.parse(raw)
