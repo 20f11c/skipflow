@@ -41,6 +41,15 @@ class OfficialRulesAssetTest {
     }
 
     @Test
+    fun honguoAdBadgeRuleIsActionable() {
+        val pkg = pkg("com.phoenix.read.json")
+        val rule = pkg.rules.firstOrNull { it.id == "ad-badge" }
+        assertNotNull("缺少 ad-badge 规则", rule)
+        assertEquals("swipeUp", rule!!.action)
+        assertTrue("ad-badge 必须标记为广告", rule.markAsAd)
+    }
+
+    @Test
     fun officialRuleRegexesSurviveSafetyGuard() {
         val pkg = pkg("com.ss.android.ugc.aweme.json")
         assertTrue("官方规则包有被安全正则守卫丢弃的项: ${pkg.warnings}", pkg.warnings.isEmpty())
