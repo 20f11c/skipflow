@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "红果免费短剧",
   "package": "com.phoenix.read",
-  "version": "2026.12.20",
+  "version": "2026.12.24.1",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "rules": [
@@ -27,6 +27,9 @@
       "note": "片尾自动续播",
       "type": "pageText",
       "anchor": {
+        "exclude": [
+          "广告"
+        ],
         "any": [
           "上滑继续观看",
           "待续播",
@@ -122,7 +125,7 @@
     },
     {
       "id": "ad-badge",
-      "note": "广告角标，仅识别",
+      "note": "广告角标（上滑跳过）",
       "type": "adBadge",
       "anchor": {
         "any": [
@@ -130,7 +133,7 @@
         ],
         "region": "topRight"
       },
-      "action": "none",
+      "action": "swipeUp",
       "switch": "adskip",
       "markAsAd": true
     },

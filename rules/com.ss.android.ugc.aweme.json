@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "抖音",
   "package": "com.ss.android.ugc.aweme",
-  "version": "2026.12.22.2",
+  "version": "2026.12.23.2",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "switches": [
@@ -233,19 +233,21 @@
     },
     {
       "id": "dy-promo-coupon",
-      "note": "促销带货卡(消费券/已降价/凑满减/满N减N/大额券角标)，抗逐字拆节点形态；历史10/10命中均为广告，零误伤",
+      "note": "促销推广卡(消费券/已降价/凑满减/满N减N/大额券角标)，基础规则不受带货开关影响；抗逐字拆节点形态",
       "type": "pageText",
       "anchor": {
+        "any": [
+          "去凑单",
+          "券后价"
+        ],
         "regex": [
           "已降价\\s*\\d",
           "凑满\\s*\\d+\\s*减\\s*\\d",
           "共\\s*\\d+\\s*元",
-          "消费券",
           "送\\s*\\d+\\s*张",
           "\\d{3,}元",
-          "满\\s*\\d+\\s*可?减\\s*\\d",
-          "去凑单",
-          "券后价"
+          "满\\s*\\d+\\s*可减\\s*\\d",
+          "张\\s*消\\s*费\\s*券"
         ],
         "excludeState": "editable",
         "require": [
@@ -259,7 +261,6 @@
       "confirmMs": 400,
       "cooldownMs": 2500,
       "skipGuardrails": true,
-      "switch": "ecommerce",
       "minAppVersion": "1.0.0",
       "markAsAd": true
     }
