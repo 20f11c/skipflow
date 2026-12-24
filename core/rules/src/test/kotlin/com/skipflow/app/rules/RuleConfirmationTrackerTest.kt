@@ -71,6 +71,34 @@ class RuleConfirmationTrackerTest {
     }
 
     @Test
+    fun missWithinGraceKeepsConfirmationAndReportsRetryWindow() {
+        var now = 0L
+        val tracker = RuleConfirmationTracker(missGraceMs = 2_000L) { now }
+        assertEquals(800L, tracker.check("dy-ad-badge-legacy", 800L))
+        now = 800L
+        // 确认点正好漏读一帧：仍在 2s 宽限内，不能清计时。
+        tracker.clearEvaluatedMisses(
+            evaluated = setOf("dy-ad-badge-legacy"),
+            matched = emptySet(),
+        )
+        assertTrue(tracker.isPending("dy-ad-badge-legacy"))
+        assertEquals(1_200L, tracker.graceRemainMs("dy-ad-badge-legacy"))
+        now = 1_050L
+        // 250ms 后补扫重新命中，累计已超过 800ms，直接完成确认。
+        assertEquals(0L, tracker.check("dy-ad-badge-legacy", 800L))
+        assertFalse(tracker.isPending("dy-ad-badge-legacy"))
+    }
+
+    @Test
+    fun expiredGraceReportsNoRemain() {
+        var now = 0L
+        val tracker = RuleConfirmationTracker(missGraceMs = 700L) { now }
+        assertEquals(400L, tracker.check("dy-ecom-proof", 400L))
+        now = 1_000L
+        assertEquals(0L, tracker.graceRemainMs("dy-ecom-proof"))
+    }
+
+    @Test
     fun sameRuleIdAcrossSubscriptionsIsIsolated() {
         // 两个订阅都用 sparse-fallback 这个同名 id：确认状态必须互不影响（Kimi优化方案 阶段C）。
         var now = 0L

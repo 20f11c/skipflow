@@ -28,8 +28,8 @@
 ```kotlin
 val RELEASE_VERSION_NAME = "1.1.4"   // 正式版版本名
 val RELEASE_VERSION_CODE = 12        // 正式版 versionCode
-val DEBUG_VERSION_NAME = "1.1.37"    // 调试版版本名
-val DEBUG_VERSION_CODE = 46          // 调试版 versionCode
+val DEBUG_VERSION_NAME = "1.1.38"    // 调试版版本名
+val DEBUG_VERSION_CODE = 47          // 调试版 versionCode
 ```
 
 两条版本线独立，不要混用：
@@ -235,3 +235,4 @@ gh workflow run rules-publish.yml --ref main
 - 调试版和正式版更新器读的是不同 Release 标记；`workflow_dispatch` 也会发布 debug release，别在错误分支上误触发。
 - 规则包本地 `pytest`/单测会因 `.sig` 未重签失败是正常的；CI 会先重签，不要手改 `.sig`。
 - **不要为纯规则改动重复触发调试版构建**：规则通过 `main` 上的 JSON URL 热更新，与 APK 版本无关。曾多次因为只改规则就 bump `DEBUG_*` 触发 1.1.36/1.1.37 等构建，这是无效构建；除非改了 App 代码，否则不要动 `DEBUG_VERSION_*`。
+- **确认等待卡住（曾导致规则反复“判据命中…持续确认中”却永不执行）**：旧逻辑在规则漏读一帧时不安排补扫，且 `CONFIRM_MISS_GRACE_MS=700` 小于部分规则的 `confirmMs=800`；下一次事件往往已超过宽限期，计时被清零后从头再来。现已把宽限提到 `2000ms`，并在宽限内按 `250ms` 安排补扫（`RuleEngine` + `RuleConfirmationTracker.graceRemainMs`）；这属于 App 代码修复，改后必须发新调试包，不能只改规则。

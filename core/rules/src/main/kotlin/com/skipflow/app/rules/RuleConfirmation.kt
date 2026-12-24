@@ -62,6 +62,20 @@ class RuleConfirmationTracker(
         }
     }
 
+    /**
+     * 规则仍在确认计时中、但本轮判据暂时缺席时，距离 missGrace 到期还剩多久。
+     *
+     * 只要返回值 > 0，调用方就应在宽限期内安排一次补扫：不能因为某次漏读
+     * 把 `pendingConfirmWait` 置 0 —— 那样下一次扫描只能等无障碍事件，
+     * 间隔很容易超过宽限期，计时会被清掉，之后又从 0ms 重新确认。
+     */
+    fun graceRemainMs(ruleId: String): Long {
+        if (missGraceMs <= 0L) return 0L
+        if (!since.containsKey(ruleId)) return 0L
+        val lastSeen = lastSeenAt[ruleId] ?: return 0L
+        return (lastSeen + missGraceMs - clock()).coerceAtLeast(0L)
+    }
+
     fun clearAll() {
         since.clear()
         lastSeenAt.clear()

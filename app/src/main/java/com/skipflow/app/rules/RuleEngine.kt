@@ -42,10 +42,17 @@ object RuleEngine {
     private const val CACHE_TTL_MS = 10 * 60_000L
 
     /**
-     * 确认期容忍一次无障碍树短暂漏读（约一到两个扫描间隔）。
-     * 避免动态页/动画导致 400ms 确认反复从头计时，只清真正持续消失的规则。
+     * 确认期容忍短暂漏读；必须大于官方规则里最大的 confirmMs（当前 800ms），
+     * 否则在确认到期的重扫上恰好漏读一次，计时就已经过了宽限期而被清掉。
+     * 2000ms 约等于看门狗周期的一半，覆盖动态页/广告渲染造成的数帧漏读。
      */
-    private const val CONFIRM_MISS_GRACE_MS = 700L
+    private const val CONFIRM_MISS_GRACE_MS = 2_000L
+
+    /**
+     * 确认等待期间若某次扫描漏读，但仍在 missGrace 内，安排多快的补扫。
+     * 不能等到宽限期末尾才扫；250ms 能在 2s 宽限内多取样几次。
+     */
+    private const val CONFIRM_GRACE_RETRY_MS = 250L
 
     /**
      * 编译好的一条规则。
@@ -336,7 +343,25 @@ object RuleEngine {
                 evaluatedInScan += stateKey
                 val hit = evaluate(
                     spec, rule.regexes, wrappedNodes, pageText, frameW, frameH,
-                ) ?: continue
+                )
+                if (hit == null) {
+                    // 规则本轮漏读，但之前命中留下的确认计时还在宽限期内：
+                    // 保留计时并安排一次补扫，等 UI 树恢复后再继续累计。
+                    val graceRemain = confirmTracker.graceRemainMs(stateKey)
+                    if (graceRemain > 0L) {
+                        val retry = minOf(graceRemain, CONFIRM_GRACE_RETRY_MS).coerceAtLeast(60L)
+                        pendingConfirmWait =
+                            if (pendingConfirmWait == 0L) retry else minOf(pendingConfirmWait, retry)
+                        pendingConfirmPackage = fgPkg
+                        if (lastPendingRuleId == null) lastPendingRuleId = spec.id
+                        lastPendingRemainMs = pendingConfirmWait
+                        if (lastMatchSuppressedRuleId == null) {
+                            lastMatchSuppressedRuleId = spec.id
+                            lastMatchSuppressedReason = "confirm"
+                        }
+                    }
+                    continue
+                }
                 matchedInScan += stateKey
                 // 记下第一次判据命中的时刻，供检测器算响应耗时
                 firstHit.markHit(stateKey)
