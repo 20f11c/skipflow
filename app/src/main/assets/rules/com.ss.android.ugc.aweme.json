@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "抖音",
   "package": "com.ss.android.ugc.aweme",
-  "version": "2026.12.23.2",
+  "version": "2026.12.24.1",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "switches": [
@@ -255,7 +255,7 @@
           "朋友"
         ],
         "minNodes": 130,
-        "minPageTextLen": 200
+        "minPageTextLen": 100
       },
       "action": "swipeUp",
       "confirmMs": 400,

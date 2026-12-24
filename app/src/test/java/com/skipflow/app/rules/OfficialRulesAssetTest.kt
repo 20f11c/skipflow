@@ -69,7 +69,7 @@ class OfficialRulesAssetTest {
         assertNotNull("缺少 dy-promo-coupon 规则", rule)
         val regexes = rule!!.regex.map { Regex(it) }
         val nodes = List(130) { FakeNode(it) }
-        val body = "视频 ".repeat(80)
+        val body = "视频 ".repeat(20)
         val text = "$body 送 你 4 张 消 费 券 共 8 7 0 元 870元 满300可减40 去凑单 首页 朋友"
         assertEquals(
             RuleActionKind.SWIPE_UP,
