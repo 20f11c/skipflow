@@ -28,13 +28,18 @@
 ```kotlin
 val RELEASE_VERSION_NAME = "1.1.4"   // 正式版版本名
 val RELEASE_VERSION_CODE = 12        // 正式版 versionCode
-val DEBUG_VERSION_NAME = "1.1.36"    // 调试版版本名
-val DEBUG_VERSION_CODE = 45          // 调试版 versionCode
+val DEBUG_VERSION_NAME = "1.1.37"    // 调试版版本名
+val DEBUG_VERSION_CODE = 46          // 调试版 versionCode
 ```
 
 两条版本线独立，不要混用：
 
-- **只在 dev 上改代码/验证**
+- **铁律：非必要不要触发调试版构建。**
+  - 没有修改 App 代码（Kotlin、Android 资源、Manifest、依赖、构建脚本）时，**不要** bump `DEBUG_VERSION_NAME/CODE`，不要为了“验证规则”或“让 CI 跑起来”去改代码、加测试文件或制造非规则路径。
+  - 规则更新走 `main` 分支 + URL 热更新，不通过 APK 构建分发；只在规则文件与版本引用里改，不碰 App 版本。
+  - 只有确实改了 App 代码，或明确需要发布新调试包时，才按第 6 节 bump `DEBUG_*` 并触发构建。
+
+- **只在 dev 上改 App 代码/验证**（不适用于纯规则改动）
   - `DEBUG_VERSION_CODE` +1；必要时 `DEBUG_VERSION_NAME` +0.0.1。
   - 推送 `dev` 触发 Android CI，成功后覆盖 `debug` release。
 - **准备正式版**
@@ -44,6 +49,7 @@ val DEBUG_VERSION_CODE = 45          // 调试版 versionCode
 - **只改规则包**
   - 不需要改 App 版本号（规则是热更新数据）。
   - 但**官方订阅源读的是 `main`**；只推 `dev` 用户检测不到规则更新。
+  - 不要触发调试版构建，不要因为规则改动改任何 App 代码或 `DEBUG_*`。
 - **调试包版本不 bump 的后果**
   - 即使 CI 重新上传了 `app-debug.apk`，调试版 App 的更新器按 `skipflow-code` 比较，仍会判定“已是最新”。
 
@@ -68,7 +74,7 @@ val DEBUG_VERSION_CODE = 45          // 调试版 versionCode
 因此：
 
 - 纯规则推到 `main` → 由 `rules-publish.yml` 负责签名，`android.yml` 不构建。
-- 纯规则推到 `dev` → `android.yml` 跳过 build，**不会自动重签**也不会生成新调试包；如果要生成调试包，必须让变更里包含非规则路径（例如 bump `DEBUG_VERSION_*` 或改 Kotlin/测试），或者手动 `workflow_dispatch`。
+- 纯规则推到 `dev` → `android.yml` 跳过 build，**不会自动重签**也不会生成新调试包。这是期望行为：规则验证用本地回放/订阅更新即可，**不要**为了触发构建而加入非规则改动、bump `DEBUG_*` 或手动 `workflow_dispatch`。
 
 ### 3.2 build job 步骤顺序
 
@@ -131,8 +137,8 @@ val DEBUG_VERSION_CODE = 45          // 调试版 versionCode
    - 单条 pattern 最多 6 个量词
    - 拒绝相邻重叠量词、多个量化 `.`、带量词分组、反向引用、lookaround、超大 `{m,n}` 等
    - 超限的规则会被 `RuleParser` **整条丢弃**，并在订阅详情/订阅页显示 warning；不是“没匹配到”，是规则没加载。
-6. 推 `dev` 做验证/调试；需要调试包时 bump `DEBUG_VERSION_*`，让 Android CI 的 build job 真的执行（纯规则路径会被 gate 跳过）。
-7. **发布给所有订阅用户**：把规则改动同步到 `main`：
+6. 规则改动**不要**推 `dev` 生成调试包，**不要** bump `DEBUG_VERSION_*`，也**不要**改 App 代码/测试来让 gate 放行构建。本地验证直接用捕获 JSON 回放规则或跑规则解析单测即可；订阅端会从 `main` 的 URL 拉取新规则。
+7. **发布给所有订阅用户**：把规则改动同步到 `main`（只带规则相关文件）：
 
    ```bash
    git fetch origin
@@ -178,7 +184,7 @@ val DEBUG_VERSION_CODE = 45          // 调试版 versionCode
 ## 6. 调试版发布步骤
 
 1. 在 `dev` 上改代码。
-2. 修改 `app/build.gradle.kts`：`DEBUG_VERSION_CODE` +1，必要时 `DEBUG_VERSION_NAME` +0.0.1。纯规则改动想生成调试包时也要让本次变更含非纯规则路径（如版本 bump）。
+2. 修改 `app/build.gradle.kts`：`DEBUG_VERSION_CODE` +1，必要时 `DEBUG_VERSION_NAME` +0.0.1。**仅当 App 代码确有改动时才执行；纯规则改动不要触发此流程。**
 3. push `dev`。
 4. Android CI 成功后会覆盖 prerelease tag `debug`：
    - 资产 `app-debug.apk`
@@ -228,3 +234,4 @@ gh workflow run rules-publish.yml --ref main
 - 纯规则 push 到 `main` 会跳过 APK 编译，但会触发 `rules-publish.yml`；纯规则 push 到 `dev` 不会重签也不会出新调试包。
 - 调试版和正式版更新器读的是不同 Release 标记；`workflow_dispatch` 也会发布 debug release，别在错误分支上误触发。
 - 规则包本地 `pytest`/单测会因 `.sig` 未重签失败是正常的；CI 会先重签，不要手改 `.sig`。
+- **不要为纯规则改动重复触发调试版构建**：规则通过 `main` 上的 JSON URL 热更新，与 APK 版本无关。曾多次因为只改规则就 bump `DEBUG_*` 触发 1.1.36/1.1.37 等构建，这是无效构建；除非改了 App 代码，否则不要动 `DEBUG_VERSION_*`。
