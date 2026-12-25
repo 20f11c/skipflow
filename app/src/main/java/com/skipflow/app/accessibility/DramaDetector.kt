@@ -668,7 +668,7 @@ class DramaDetector(private val service: AccessibilityService) {
                 A11yState.lastAction = action.reason
                 A11yState.lastActionAt = now
 
-                val ok = runCatching { perform(action) }.getOrDefault(false)
+                val ok = runCatching { perform(action, nodes) }.getOrDefault(false)
                 if (action.reason == DramaRules.REASON_SPARSE_AD) sparseAdSinceAt = 0L
                 if (ok) {
                     runCatching { StatsStore.bump(service, fgPkg, statLabelOf(fgPkg)) }
@@ -829,7 +829,7 @@ class DramaDetector(private val service: AccessibilityService) {
         else -> pkg.substringAfterLast('.').take(6)
     }
 
-    private fun perform(action: DramaAction): Boolean {
+    private fun perform(action: DramaAction, nodes: List<AccessibilityNodeInfo>): Boolean {
         return when (action.type) {
             DramaActionType.CLICK -> {
                 val node = action.node ?: return false
@@ -837,7 +837,23 @@ class DramaDetector(private val service: AccessibilityService) {
                     node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                 } catch (_: Throwable) { false }
             }
-            DramaActionType.SWIPE_UP -> swipe(up = true)
+            DramaActionType.SWIPE_UP -> {
+                // 游戏/试玩广告用 TextureView 渲染，常拦截触摸（requestDisallowInterceptTouchEvent），
+                // 导致 dispatchGesture 返回成功但列表不翻页；此时优先滚动承载它的列表容器。
+                val isTextureAd = action.reason == DramaRules.REASON_TEXTURE_AD ||
+                    nodes.any {
+                        it.className?.toString()?.contains(DramaRules.AD_RENDER_VIEW_CLASS) == true
+                    }
+                val isAdSwipe = action.reason != DramaRules.REASON_END_CARD
+                if (isAdSwipe && isTextureAd && scrollTextureAdContainer(nodes)) {
+                    DevLog.event("a11y", "容器滚动: ${action.reason}")
+                    true
+                } else if (isAdSwipe && isTextureAd) {
+                    swipe(up = true, startYRatio = 0.62f, endYRatio = 0.20f)
+                } else {
+                    swipe(up = true)
+                }
+            }
             DramaActionType.SWIPE_DOWN -> swipe(up = false)
             DramaActionType.SWIPE_LEFT -> swipe(horizontal = true, toRight = false)
             DramaActionType.SWIPE_RIGHT -> swipe(horizontal = true, toRight = true)
@@ -848,7 +864,61 @@ class DramaDetector(private val service: AccessibilityService) {
         }
     }
 
-    private fun swipe(up: Boolean = true, horizontal: Boolean = false, toRight: Boolean = true): Boolean {
+    /**
+     * 从可见 TextureView 向上找最近的纵向全宽可滚动容器（信息流 RecyclerView/内层 ViewPager），
+     * 执行 ACTION_SCROLL_FORWARD 翻页。只选宽度 ≥80% 屏宽、高度 ≥50% 屏高且高不小于宽的容器，
+     * 避免误滚横向卡片流或外层横向切 Tab 的 ViewPager。
+     */
+    private fun scrollTextureAdContainer(nodes: List<AccessibilityNodeInfo>): Boolean {
+        val dm = service.resources.displayMetrics
+        val screenW = dm.widthPixels.toFloat()
+        val screenH = dm.heightPixels.toFloat()
+        if (screenW <= 0f || screenH <= 0f) return false
+        val rect = Rect()
+        val anchors = nodes.filter {
+            it.className?.toString()?.contains(DramaRules.AD_RENDER_VIEW_CLASS) == true
+        }
+        for (anchor in anchors) {
+            var cur = try { anchor.parent } catch (_: Throwable) { null }
+            var depth = 0
+            while (cur != null && depth < 8) {
+                depth++
+                val next = try { cur.parent } catch (_: Throwable) { null }
+                val node = cur
+                var scrolled = false
+                try {
+                    if (node.isScrollable) {
+                        node.getBoundsInScreen(rect)
+                        val w = rect.width()
+                        val h = rect.height()
+                        if (w >= screenW * 0.8f && h >= screenH * 0.5f && h >= w) {
+                            scrolled = node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                        }
+                    }
+                } catch (_: Throwable) {
+                    scrolled = false
+                } finally {
+                    try { node.recycle() } catch (_: Throwable) {}
+                }
+                if (scrolled) {
+                    next?.let { try { it.recycle() } catch (_: Throwable) {} }
+                    lastSelfGestureAt = SystemClock.uptimeMillis()
+                    return true
+                }
+                cur = next
+            }
+            cur?.let { try { it.recycle() } catch (_: Throwable) {} }
+        }
+        return false
+    }
+
+    private fun swipe(
+        up: Boolean = true,
+        horizontal: Boolean = false,
+        toRight: Boolean = true,
+        startYRatio: Float? = null,
+        endYRatio: Float? = null,
+    ): Boolean {
         val dm = service.resources.displayMetrics
         val w = dm.widthPixels
         val h = dm.heightPixels
@@ -859,8 +929,8 @@ class DramaDetector(private val service: AccessibilityService) {
             path.moveTo(fromX, h * 0.5f)
             path.lineTo(toX, h * 0.5f)
         } else {
-            val fromY = if (up) h * 0.75f else h * 0.25f
-            val toY = if (up) h * 0.25f else h * 0.75f
+            val fromY = startYRatio?.let { h * it } ?: if (up) h * 0.75f else h * 0.25f
+            val toY = endYRatio?.let { h * it } ?: if (up) h * 0.25f else h * 0.75f
             path.moveTo(w * 0.5f, fromY)
             path.lineTo(w * 0.5f, toY)
         }
