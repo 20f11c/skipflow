@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "抖音",
   "package": "com.ss.android.ugc.aweme",
-  "version": "2026.12.24.1",
+  "version": "2026.12.25",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "switches": [
@@ -16,6 +16,12 @@
       "id": "ecommerce",
       "label": "划走带货视频",
       "description": "划走带货视频",
+      "defaultOn": true
+    },
+    {
+      "id": "game",
+      "label": "划走游戏推广",
+      "description": "划走游戏推广",
       "defaultOn": true
     }
   ],
@@ -261,6 +267,30 @@
       "confirmMs": 400,
       "cooldownMs": 2500,
       "skipGuardrails": true,
+      "minAppVersion": "1.0.0",
+      "markAsAd": true
+    },
+    {
+      "id": "dy-game-promo",
+      "note": "游戏推广链接卡（游戏|游戏名），无广告角标时兜底；qmq 是通用链接卡容器，不能单独作判据",
+      "type": "pageText",
+      "anchor": {
+        "regex": [
+          "(^|\\s)游戏\\s*\\|\\s*\\S"
+        ],
+        "excludeState": "editable",
+        "require": [
+          "首页",
+          "朋友"
+        ],
+        "minNodes": 130,
+        "minPageTextLen": 200
+      },
+      "action": "swipeUp",
+      "confirmMs": 400,
+      "cooldownMs": 2500,
+      "skipGuardrails": true,
+      "switch": "game",
       "minAppVersion": "1.0.0",
       "markAsAd": true
     }
