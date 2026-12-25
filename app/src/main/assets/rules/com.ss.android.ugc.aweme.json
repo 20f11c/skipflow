@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "抖音",
   "package": "com.ss.android.ugc.aweme",
-  "version": "2026.12.25",
+  "version": "2026.12.25.1",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "switches": [
@@ -272,11 +272,11 @@
     },
     {
       "id": "dy-game-promo",
-      "note": "游戏推广链接卡（游戏|游戏名），无广告角标时兜底；qmq 是通用链接卡容器，不能单独作判据",
+      "note": "游戏推广链接卡（真实 pageText 逆序为「游戏名 | 游戏」，CD 以「游戏+游戏名」开头），无广告角标时兜底",
       "type": "pageText",
       "anchor": {
         "regex": [
-          "(^|\\s)游戏\\s*\\|\\s*\\S"
+          "游戏\\S+ [^|]*\\|\\s*游戏\\s"
         ],
         "excludeState": "editable",
         "require": [
