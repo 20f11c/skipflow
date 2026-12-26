@@ -868,6 +868,8 @@ class DramaDetector(private val service: AccessibilityService) {
      * 从可见 TextureView 向上找最近的纵向全宽可滚动容器（信息流 RecyclerView/内层 ViewPager），
      * 执行 ACTION_SCROLL_FORWARD 翻页。只选宽度 ≥80% 屏宽、高度 ≥50% 屏高且高不小于宽的容器，
      * 避免误滚横向卡片流或外层横向切 Tab 的 ViewPager。
+     * 注意：红果直播带货广告的 ttlive_player_render_view 嵌套很深，实测可滚动 RecyclerView
+     * 在其上方第 14 层父节点（原上限 8 层找不到，会退回手势滑动且直播画面吃手势导致不翻页）。
      */
     private fun scrollTextureAdContainer(nodes: List<AccessibilityNodeInfo>): Boolean {
         val dm = service.resources.displayMetrics
@@ -881,7 +883,7 @@ class DramaDetector(private val service: AccessibilityService) {
         for (anchor in anchors) {
             var cur = try { anchor.parent } catch (_: Throwable) { null }
             var depth = 0
-            while (cur != null && depth < 8) {
+            while (cur != null && depth < 24) {
                 depth++
                 val next = try { cur.parent } catch (_: Throwable) { null }
                 val node = cur
@@ -891,7 +893,9 @@ class DramaDetector(private val service: AccessibilityService) {
                         node.getBoundsInScreen(rect)
                         val w = rect.width()
                         val h = rect.height()
-                        if (w >= screenW * 0.8f && h >= screenH * 0.5f && h >= w) {
+                        if (w >= screenW * 0.8f && h >= screenH * 0.5f && h >= w &&
+                            !hasHorizontalOffscreenChild(node, rect)
+                        ) {
                             scrolled = node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
                         }
                     }
@@ -908,6 +912,25 @@ class DramaDetector(private val service: AccessibilityService) {
                 cur = next
             }
             cur?.let { try { it.recycle() } catch (_: Throwable) {} }
+        }
+        return false
+    }
+
+    /** 子节点横向超出容器可视范围（如左右分页 ViewPager），说明 ACTION_SCROLL_FORWARD 会切 Tab 而不是翻页。 */
+    private fun hasHorizontalOffscreenChild(node: AccessibilityNodeInfo, rect: Rect): Boolean {
+        val count = try { node.childCount } catch (_: Throwable) { 0 }
+        val childRect = Rect()
+        for (i in 0 until minOf(count, 8)) {
+            val child = try { node.getChild(i) } catch (_: Throwable) { null } ?: continue
+            try {
+                child.getBoundsInScreen(childRect)
+                if (childRect.width() > 0 &&
+                    (childRect.left >= rect.right - 8 || childRect.right <= rect.left + 8)
+                ) return true
+            } catch (_: Throwable) {
+            } finally {
+                try { child.recycle() } catch (_: Throwable) {}
+            }
         }
         return false
     }
