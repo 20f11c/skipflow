@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "红果免费短剧",
   "package": "com.phoenix.read",
-  "version": "2026.12.26",
+  "version": "2026.12.27",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "rules": [
@@ -100,7 +100,7 @@
         "maxPageTextLen": 24
       },
       "action": "swipeUp",
-      "cooldownMs": 3000,
+      "cooldownMs": 1200,
       "switch": "adskip",
       "markAsAd": true
     },
