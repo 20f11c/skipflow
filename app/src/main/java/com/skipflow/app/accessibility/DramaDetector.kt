@@ -166,6 +166,7 @@ class DramaDetector(private val service: AccessibilityService) {
     private var lastCooldownNoticeAt = 0L
     private var lastReportLogAt = 0L
     private var lastConfirmLogAt = 0L
+    private var lastSilentTextureDiagAt = 0L
     
     // 稀疏树确认
     private var sparseAdSinceAt = 0L
@@ -519,6 +520,9 @@ class DramaDetector(private val service: AccessibilityService) {
             if (action == null && !ruleSuppressed) {
                 action = DramaRules.match(nodes, pageText, frameW, frameH, fgPkg)
             }
+            if (action == null) {
+                logSilentTextureCandidate(nodes, pageText, ruleSuppressed)
+            }
 
             // 规则没命中，但可能是「确认时间还没等够」而不是「不是广告」。
             // 这时主动安排一次短延迟重扫，而不是干等下一个界面事件 ——
@@ -741,6 +745,33 @@ class DramaDetector(private val service: AccessibilityService) {
             out.add(FeedPostSwitchTracker.Anchor(title, anchorRect.top))
         }
         return out
+    }
+
+    /**
+     * 零/极少文案的 TextureView 页若规则与内置兜底都没出动作，把护栏/抑制状态写进运行日志。
+     * 否则 `选集`/`收藏` 等短漏读词触发正剧护栏时会全程静默，日志里完全看不出拦截原因。
+     */
+    private fun logSilentTextureCandidate(
+        nodes: List<AccessibilityNodeInfo>,
+        pageText: String,
+        ruleSuppressed: Boolean,
+    ) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastSilentTextureDiagAt < 5_000L) return
+        val hasTexture = nodes.any {
+            it.className?.toString()?.contains(DramaRules.AD_RENDER_VIEW_CLASS) == true
+        }
+        if (!hasTexture) return
+        lastSilentTextureDiagAt = now
+        val listing = DramaRules.isListingPage(pageText)
+        val controls = DramaRules.hasPlaybackControls(pageText)
+        val suppressed = if (ruleSuppressed) RuleEngine.lastMatchSuppressedReason else null
+        DevLog.event(
+            "scan",
+            "TextureView页未出动作: nodes=${nodes.size} textLen=${pageText.length} " +
+                "listing=$listing playback=$controls suppressed=$suppressed " +
+                "text=${pageText.take(40)}",
+        )
     }
 
     private fun report(msg: String, onResult: (String) -> Unit, log: Boolean = false) {
