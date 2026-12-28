@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "红果免费短剧",
   "package": "com.phoenix.read",
-  "version": "2026.12.29",
+  "version": "2026.12.29.1",
   "minAppVersion": "1.0.0",
   "homepage": "https://github.com/20f11c/skipflow",
   "rules": [
@@ -18,6 +18,22 @@
       "action": "swipeUp",
       "confirmMs": 400,
       "cooldownMs": 2500,
+      "skipGuardrails": true,
+      "switch": "adskip",
+      "markAsAd": true
+    },
+    {
+      "id": "pangle-dr4-container",
+      "note": "穿山甲 dr4 广告渲染容器（首页推荐无角标游戏/带货卡与连播广告通用）",
+      "type": "viewId",
+      "anchor": {
+        "any": [
+          "id/dr4"
+        ]
+      },
+      "action": "swipeUp",
+      "confirmMs": 400,
+      "cooldownMs": 2000,
       "skipGuardrails": true,
       "switch": "adskip",
       "markAsAd": true
