@@ -766,10 +766,13 @@ class DramaDetector(private val service: AccessibilityService) {
         val listing = DramaRules.isListingPage(pageText)
         val controls = DramaRules.hasPlaybackControls(pageText)
         val suppressed = if (ruleSuppressed) RuleEngine.lastMatchSuppressedReason else null
+        val throttleInfo = if (suppressed == "throttle") {
+            " throttle=${RuleEngine.lastMatchThrottleKind}:${RuleEngine.lastThrottleRemainMs}ms"
+        } else ""
         DevLog.event(
             "scan",
             "TextureView页未出动作: nodes=${nodes.size} textLen=${pageText.length} " +
-                "listing=$listing playback=$controls suppressed=$suppressed " +
+                "listing=$listing playback=$controls suppressed=$suppressed$throttleInfo " +
                 "text=${pageText.take(40)}",
         )
     }

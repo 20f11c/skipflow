@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import com.skipflow.app.BuildConfig
+import com.skipflow.app.DevLog
 import com.skipflow.app.accessibility.DramaAction
 import com.skipflow.app.accessibility.DramaActionType
 import com.skipflow.app.accessibility.DramaRules
@@ -32,8 +33,8 @@ object RuleEngine {
      */
     private const val MIN_GAP_MS = 600L
 
-    /** 同一订阅每分钟最多动作次数，超出自动停到下一分钟。 */
-    private const val MAX_PER_MINUTE = 30
+    /** 同一订阅每分钟最多动作次数（防失控保险丝；原 30 在密集连滑时容易把正常跳过冻到分钟末）。 */
+    private const val MAX_PER_MINUTE = 60
 
     /**
      * 编译结果缓存兜底时长；所有规则/订阅/覆盖变更路径都会调用 [invalidate]，
@@ -79,10 +80,16 @@ object RuleEngine {
     @Volatile private var compiledByPackage: Map<String, List<Compiled>> = emptyMap()
     @Volatile private var compiledWildcard: List<Compiled> = emptyList()
 
-    private val lastActionAt = HashMap<String, Long>()
-    private val windowStart = HashMap<String, Long>()
-    private val windowCount = HashMap<String, Int>()
     private var lastThrottleLogAt = 0L
+    private val rateLimiter = ActionRateLimiter(minGapMs = MIN_GAP_MS, maxPerWindow = MAX_PER_MINUTE)
+
+    @Volatile
+    var lastMatchThrottleKind: String? = null
+        private set
+
+    @Volatile
+    var lastThrottleRemainMs: Long = 0L
+        private set
 
     /** 开关 key → 规则包声明的默认值；编译时填充，匹配时用来判断「没存过时算开还是关」。 */
     @Volatile
@@ -173,7 +180,7 @@ object RuleEngine {
     fun suppressedRetryDelayMs(): Long = when (lastMatchSuppressedReason) {
         "confirm" -> lastPendingRemainMs.coerceAtLeast(60L)
         "cooldown" -> 250L
-        "throttle" -> MIN_GAP_MS.coerceAtLeast(60L)
+        "throttle" -> minOf(lastThrottleRemainMs, 5_000L).coerceAtLeast(60L)
         else -> 0L
     }
 
@@ -215,6 +222,8 @@ object RuleEngine {
         lastPendingRemainMs = 0L
         lastMatchSuppressedRuleId = null
         lastMatchSuppressedReason = null
+        lastMatchThrottleKind = null
+        lastThrottleRemainMs = 0L
         firstHit.clear()
     }
 
@@ -397,11 +406,16 @@ object RuleEngine {
                 }
 
                 // 护栏 6：限流。只挡「真正要动手」的那一个，不挡扫描与判据。
-                if (!takeToken(rule.subId)) {
+                val decision = rateLimiter.tryAcquire(rule.subId, SystemClock.elapsedRealtime())
+                if (!decision.allowed) {
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastThrottleLogAt >= 2_000L) {
+                    lastMatchThrottleKind = decision.reason
+                    lastThrottleRemainMs = decision.remainMs
+                    if (decision.reason == "window_cap" && now - lastThrottleLogAt >= 5_000L) {
                         lastThrottleLogAt = now
-                        Log.d(TAG, "订阅 ${rule.subId} 触发限流，暂停 ${MIN_GAP_MS}ms")
+                        DevLog.event("scan", "规则订阅触发分钟限流: ${spec.id} 还需 ${decision.remainMs}ms 恢复")
+                    } else if (now - lastThrottleLogAt >= 2_000L) {
+                        Log.d(TAG, "订阅 ${rule.subId} 触发限流，暂停 ${decision.remainMs}ms")
                     }
                     lastMatchSuppressedRuleId = spec.id
                     lastMatchSuppressedReason = "throttle"
@@ -478,24 +492,6 @@ object RuleEngine {
         }
         return type to result.clickNodeId?.let { nodes.clickNode(it) }
     }
-    // ------------------------------------------------------------ 限流
-
-    private fun takeToken(subId: String): Boolean {
-        val now = SystemClock.elapsedRealtime()
-        val last = lastActionAt[subId] ?: 0L
-        if (now - last < MIN_GAP_MS) return false
-        val start = windowStart[subId] ?: now
-        if (now - start >= 60_000L) {
-            windowStart[subId] = now
-            windowCount[subId] = 0
-        }
-        val count = (windowCount[subId] ?: 0) + 1
-        if (count > MAX_PER_MINUTE) return false
-        windowCount[subId] = count
-        lastActionAt[subId] = now
-        return true
-    }
-
     // ------------------------------------------------------- 规则编译
 
     /**
