@@ -413,7 +413,7 @@ object RuleEngine {
                     lastThrottleRemainMs = decision.remainMs
                     if (decision.reason == "window_cap" && now - lastThrottleLogAt >= 5_000L) {
                         lastThrottleLogAt = now
-                        DevLog.event("scan", "规则订阅触发分钟限流: ${spec.id} 还需 ${decision.remainMs}ms 恢复")
+                        DevLog.w("SDLog", "[scan] 规则订阅触发分钟限流: ${spec.id} 还需 ${decision.remainMs}ms 恢复")
                     } else if (now - lastThrottleLogAt >= 2_000L) {
                         Log.d(TAG, "订阅 ${rule.subId} 触发限流，暂停 ${decision.remainMs}ms")
                     }

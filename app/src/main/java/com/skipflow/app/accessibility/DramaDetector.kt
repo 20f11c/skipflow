@@ -762,16 +762,20 @@ class DramaDetector(private val service: AccessibilityService) {
             it.className?.toString()?.contains(DramaRules.AD_RENDER_VIEW_CLASS) == true
         }
         if (!hasTexture) return
-        lastSilentTextureDiagAt = now
         val listing = DramaRules.isListingPage(pageText)
         val controls = DramaRules.hasPlaybackControls(pageText)
+        // 正剧播放器本身也是 TextureView，有播放控件或在列表页时不动作是正常行为，不打警告。
+        if (listing || controls) return
         val suppressed = if (ruleSuppressed) RuleEngine.lastMatchSuppressedReason else null
+        // 规则自身的短冷却属正常节奏（冷却结束会自动补滑），不作为警告刷进「警告+」。
+        if (suppressed == "cooldown") return
+        lastSilentTextureDiagAt = now
         val throttleInfo = if (suppressed == "throttle") {
             " throttle=${RuleEngine.lastMatchThrottleKind}:${RuleEngine.lastThrottleRemainMs}ms"
         } else ""
-        DevLog.event(
-            "scan",
-            "TextureView页未出动作: nodes=${nodes.size} textLen=${pageText.length} " +
+        DevLog.w(
+            "SDLog",
+            "[scan] TextureView页未出动作: nodes=${nodes.size} textLen=${pageText.length} " +
                 "listing=$listing playback=$controls suppressed=$suppressed$throttleInfo " +
                 "text=${pageText.take(40)}",
         )
@@ -782,7 +786,11 @@ class DramaDetector(private val service: AccessibilityService) {
             val now = SystemClock.uptimeMillis()
             if (now - lastReportLogAt >= REPORT_LOG_GAP_MS) {
                 lastReportLogAt = now
-                DevLog.event("scan", msg)
+                if (msg.startsWith("动作执行失败") || msg.startsWith("未获取到")) {
+                    DevLog.w("SDLog", "[scan] $msg")
+                } else {
+                    DevLog.event("scan", msg)
+                }
             }
         }
         A11yState.status = msg
